@@ -1,13 +1,8 @@
 import {
   CV_FAIR_USE_PER_MONTH,
-  limitReachedPromo,
   cvPromo,
   effectivePlan,
-  employerLabel,
-  isPremiumJob,
-  locationText,
   packsPromo,
-  premiumPromo,
   renewPromo,
   resolveCvPackPrices,
   resolveLimits,
@@ -31,9 +26,11 @@ import { sendTimeAfterQuiet, startOfDayEat } from "./schedule";
  *
  *   paid:  plan ends within 2 days → renewal; out of CVs → packs (weekly)
  *   ended: plan ended in the last 3 days → "has ended" (once)
- *   free:  a premium job matched → premium (one a day)
- *          else take turns: upgrade (daily) · make/tailor a CV (every 3 days, while the free ones are unused)
- *               · CV packs (every 5 days, once out of CVs); the one sent longest ago goes next
+ *   free:  take turns: upgrade (daily) · make/tailor a CV (every 3 days, while the free ones are unused)
+ *          · CV packs (every 5 days, once out of CVs); the one sent longest ago goes next
+ *
+ * No premium-match or alert-limit picture: every NGO/embassy/abroad match and every match over the daily
+ * limit already gets its own preview, and the morning message lists what they missed.
  *
  * Never: in a person's first day, with alerts paused, after they blocked the
  * bot, before setup, during quiet hours, or during the beta (everyone Pro).
@@ -55,10 +52,6 @@ export interface PromoInput {
   lapsed: boolean;
   free: boolean;
   planEndsAt: Date | null;
-  /** Newest open premium job the plan locked in the last day, not promoted yet. */
-  premiumJobId: string | null;
-  /** Matches held back today by the daily limit. */
-  capWaiting: number;
   /** Their free CV / free tailoring is still unused. */
   freeCvsLeft: boolean;
   /** Plan allowance, pack credits and free CVs all used up. */
@@ -92,9 +85,6 @@ export function pickPromo(i: PromoInput): { kind: PromoKind; ref?: string } | nu
     if (!sentFor("renew_lapsed", ref)) return { kind: "renew_lapsed", ref };
   }
   if (!i.free) return null;
-
-  if (i.premiumJobId && !today("premium")) return { kind: "premium", ref: i.premiumJobId };
-  // No "cap" picture any more: each match over the limit gets its own preview, and the morning message lists them.
 
   const turns: PromoKind[] = [];
   if (!today("upgrade")) turns.push("upgrade");
@@ -210,30 +200,14 @@ async function promoInput(user: UserRow, settings: Settings, now: Date): Promise
   const lapsed = boughtPlan && !!ends && ends <= now && now.getTime() - ends.getTime() <= 3 * DAY;
   const month = new Date(now.getTime() - 30 * DAY);
 
-  const [recent, premium, capWaiting, cvCount, tasterUsed, planNew, planTailor] = await Promise.all([
+  const [recent, cvCount, tasterUsed, planNew, planTailor] = await Promise.all([
     prisma.promoLog.findMany({ where: { userId: user.id, sentAt: { gte: new Date(now.getTime() - 14 * DAY) } }, orderBy: { sentAt: "desc" } }),
-    limits.premiumJobs
-      ? Promise.resolve(null)
-      : prisma.delivery.findFirst({
-          where: {
-            userId: user.id,
-            status: "locked",
-            createdAt: { gte: new Date(now.getTime() - DAY) },
-            job: { status: "active", OR: [{ deadline: null }, { deadline: { gt: now } }] },
-          },
-          orderBy: { createdAt: "desc" },
-          select: { jobId: true },
-        }),
-    prisma.delivery.count({
-      where: { userId: user.id, status: "skipped", error: "daily_cap", createdAt: { gte: dayStart }, job: { status: "active" } },
-    }),
     prisma.cvDocument.count({ where: { userId: user.id } }),
     prisma.cvDocument.count({ where: { userId: user.id, charge: "taster" } }).then((n) => n > 0),
     prisma.cvDocument.count({ where: { userId: user.id, charge: "plan", flow: { in: ["create", "improve"] }, OR: [{ createdAt: { gte: month } }, { unlockedAt: { gte: month } }] } }),
     prisma.cvDocument.count({ where: { userId: user.id, charge: "plan", flow: "tailor", OR: [{ createdAt: { gte: month } }, { unlockedAt: { gte: month } }] } }),
   ]);
   const left = (perMonth: number | null, used: number) => (perMonth === null ? used < CV_FAIR_USE_PER_MONTH : used < perMonth);
-  const premiumJobId = premium && !recent.some((r) => r.kind === "premium" && r.ref === premium.jobId) ? premium.jobId : null;
 
   return {
     now,
@@ -242,8 +216,6 @@ async function promoInput(user: UserRow, settings: Settings, now: Date): Promise
     lapsed,
     free: plan === "free",
     planEndsAt: ends,
-    premiumJobId,
-    capWaiting,
     freeCvsLeft: cvCount === 0 || !tasterUsed,
     outOfCvs:
       cvCount > 0 &&
@@ -263,19 +235,10 @@ async function buildPromo(pick: { kind: PromoKind; ref?: string }, user: UserRow
       return cvPromo();
     case "packs":
       return packsPromo(resolveCvPackPrices(settings));
+    // Never picked any more (each such job gets its own preview); still in PromoKind for admin broadcasts.
     case "cap":
-      return limitReachedPromo(resolveLimits("free", settings).dailyJobCap ?? 5);
-    case "premium": {
-      const job = pick.ref ? await prisma.job.findUnique({ where: { id: pick.ref } }) : null;
-      if (!job || !isPremiumJob(job)) return null;
-      return premiumPromo({
-        id: job.id,
-        title: job.title,
-        kind: employerLabel(job.employerType) ?? (job.isOverseas ? "Abroad" : null),
-        location: locationText(job),
-        deadline: job.deadline,
-      });
-    }
+    case "premium":
+      return null;
     case "renew_soon":
     case "renew_lapsed":
       return user.planExpiresAt ? renewPromo(user.plan === "career" ? "career" : "pro", user.planExpiresAt, pick.kind === "renew_lapsed") : null;

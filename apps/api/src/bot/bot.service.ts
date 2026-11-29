@@ -17,10 +17,8 @@ import {
   versionedCardUrl,
   employerLabel,
   isPremiumJob,
-  locationText,
   limitReachedPromo,
   packsPromo,
-  premiumPromo,
   renewPromo,
   resolveCvPackPrices,
   resolveLimits,
@@ -336,11 +334,6 @@ export class BotService implements OnApplicationBootstrap, OnModuleDestroy {
     )!;
     await label(++n, "Missed yesterday", `Free users, every morning at ${settings.delivery.digestHourEat}:00, at most 10 jobs`);
     await this.sendPhoto(chat, missed.image, { text: missed.caption, reply_markup: inline(missed.buttons) });
-    if (premium) {
-      const d = premiumPromo({ id: premium.id, title: premium.title, kind: employerLabel(premium.employerType) ?? (premium.isOverseas ? "Abroad" : null), location: locationText(premium), deadline: premium.deadline });
-      await label(++n, "D · Premium match", "Marketing slot, free users, when a premium job matched (employer hidden)");
-      await this.sendPhoto(chat, d.image, photo(d));
-    }
     const renew = renewPromo("pro", soon, false);
     await label(++n, "Renewal reminder", "Paid users, 2 days before the plan ends");
     await this.sendPhoto(chat, renew.image, photo(renew));

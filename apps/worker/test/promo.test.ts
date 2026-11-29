@@ -10,8 +10,6 @@ const base: PromoInput = {
   lapsed: false,
   free: true,
   planEndsAt: null,
-  premiumJobId: null,
-  capWaiting: 0,
   freeCvsLeft: false,
   outOfCvs: false,
   recent: [],
@@ -28,12 +26,6 @@ describe("dueSlot", () => {
 });
 
 describe("pickPromo", () => {
-  it("free: a premium match first, then the turns (no alert-limit picture: each held job gets a preview)", () => {
-    expect(pickPromo({ ...base, premiumJobId: "j1", capWaiting: 3 })).toEqual({ kind: "premium", ref: "j1" });
-    expect(pickPromo({ ...base, premiumJobId: "j1", capWaiting: 3, recent: [sent("premium", "2026-11-25T12:30:00", "j0")] })).toEqual({ kind: "upgrade" });
-    expect(pickPromo({ ...base, capWaiting: 3, recent: [sent("cap", "2026-11-25T12:30:00")] })).toEqual({ kind: "upgrade" });
-  });
-
   it("free: upgrade, CV and packs take turns, the one sent longest ago first", () => {
     expect(pickPromo({ ...base, freeCvsLeft: true })).toEqual({ kind: "upgrade" });
     expect(pickPromo({ ...base, freeCvsLeft: true, recent: [sent("upgrade", "2026-11-25T12:30:00")] })).toEqual({ kind: "cv" });
@@ -48,7 +40,7 @@ describe("pickPromo", () => {
     expect(pickPromo(paid)).toEqual({ kind: "renew_soon", ref: ends.toISOString() });
     expect(pickPromo({ ...paid, recent: [sent("renew_soon", "2026-11-25T12:30:00", ends.toISOString())] })).toBeNull();
     expect(pickPromo({ ...paid, planEndsAt: eat("2026-12-20T10:00:00"), outOfCvs: true })).toEqual({ kind: "packs" });
-    expect(pickPromo({ ...paid, planEndsAt: eat("2026-12-20T10:00:00"), premiumJobId: "j1", capWaiting: 4 })).toBeNull();
+    expect(pickPromo({ ...paid, planEndsAt: eat("2026-12-20T10:00:00") })).toBeNull();
   });
 
   it("a plan that just ended gets one 'has ended' message, then the free turns", () => {
