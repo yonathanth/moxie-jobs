@@ -18,10 +18,13 @@ export function SalaryRange({
   min,
   max,
   onChange,
+  hint,
 }: {
   min: number | null;
   max: number | null;
   onChange: (next: { salaryMin: number | null; salaryMax: number | null }) => void;
+  /** Line under the fields (defaults to the matching explanation). */
+  hint?: string;
 }) {
   // Local text so typing "12,5" doesn't jump; the number is what's saved.
   const [minText, setMinText] = useState(formatBirrInput(min));
@@ -66,7 +69,7 @@ export function SalaryRange({
         <p className="mt-2 text-xs text-danger">&quot;From&quot; can&apos;t be higher than &quot;To&quot;.</p>
       ) : (
         <p className="mt-2 text-xs text-hint">
-          Per month, in birr. Most posts don&apos;t state pay, so we only skip jobs that state less than your &quot;From&quot;.
+          {hint ?? "Per month, in birr. Most posts don't state pay, so we only skip jobs that state less than your \"From\"."}
         </p>
       )}
     </div>

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { EMPLOYER_FILTERS, EMPLOYMENT_TYPES, POSTED_WITHIN, type City } from "@ethio/shared";
 import { search } from "@/lib/search";
 import { haptic } from "@/lib/telegram";
+import { SalaryRange } from "../preferences/SalaryRange";
 import { toggle } from "../preferences/state";
 import { Button, Chip, ChipGroup, SearchInput, Toggle } from "../ui";
 import { EMPLOYER_FILTER_LABEL, EMPTY_FILTERS, POSTED_LABEL, type FeedState } from "./filters";
@@ -27,6 +28,8 @@ export function FilterSheet({
 }) {
   const [draft, setDraft] = useState<Filters>(value);
   const [cityQuery, setCityQuery] = useState("");
+  // Bumped by Clear so the salary fields (which keep their own text) start empty again.
+  const [resets, setResets] = useState(0);
   const byId = useMemo(() => new Map(cities.map((c) => [c.id, c])), [cities]);
   const set = (patch: Partial<Filters>) => {
     haptic.select();
@@ -115,6 +118,16 @@ export function FilterSheet({
             </div>
           </FilterGroup>
 
+          <FilterGroup title="Salary per month">
+            <SalaryRange
+              key={resets}
+              min={draft.payFrom}
+              max={draft.payTo}
+              onChange={({ salaryMin, salaryMax }) => setDraft((d) => ({ ...d, payFrom: salaryMin, payTo: salaryMax }))}
+              hint="In birr. Only jobs that state their pay can match, and most posts don't."
+            />
+          </FilterGroup>
+
           <div className="flex flex-col gap-4 border-t border-separator-subtle py-4">
             <Toggle label="Remote only" checked={draft.remote} onChange={(remote) => set({ remote })} />
             <Toggle label="Closing within 3 days" checked={draft.closing} onChange={(closing) => set({ closing })} />
@@ -123,10 +136,17 @@ export function FilterSheet({
         </div>
 
         <div className="flex gap-2 border-t border-separator px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3">
-          <Button variant="secondary" className="w-auto flex-1" onClick={() => setDraft(EMPTY_FILTERS)}>
+          <Button variant="secondary" className="w-auto flex-1" onClick={() => {
+            setDraft(EMPTY_FILTERS);
+            setResets((n) => n + 1);
+          }}>
             Clear
           </Button>
-          <Button className="w-auto flex-[2]" onClick={() => onApply(draft)}>
+          <Button
+            className="w-auto flex-[2]"
+            disabled={draft.payFrom !== null && draft.payTo !== null && draft.payFrom > draft.payTo}
+            onClick={() => onApply(draft)}
+          >
             Show jobs
           </Button>
         </div>

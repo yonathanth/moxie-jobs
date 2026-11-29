@@ -1,4 +1,4 @@
-import type { Job } from "@ethio/db";
+import type { Job, Prisma } from "@ethio/db";
 import {
   applyHowText,
   applyTarget,
@@ -179,6 +179,31 @@ export function employerTypes(filters: EmployerFilter[]): string[] {
     foreign: ["foreign_company"],
   };
   return [...new Set(filters.flatMap((f) => map[f]))];
+}
+
+/** Pay periods we can turn into a month (same factors as `monthlySalaryEtb`). Null period = per month. */
+const MONTHLY_FACTOR: Record<string, number> = { month: 1, year: 1 / 12, day: 26, hour: 208 };
+
+/**
+ * Salary range filter (monthly birr; either end optional) as a Prisma where. A job is kept when it states pay in
+ * ETB (or no currency) per month/year/day/hour and its stated range overlaps the wanted one: its top reaches
+ * "from" and its bottom isn't above "to". A single stated figure is both its top and bottom. Null = no filter.
+ */
+export function salaryRangeWhere(from: number | undefined, to: number | undefined): Prisma.JobWhereInput | null {
+  if (from === undefined && to === undefined) return null;
+  const perPeriod = Object.entries(MONTHLY_FACTOR).map(([period, f]): Prisma.JobWhereInput => {
+    const and: Prisma.JobWhereInput[] = [period === "month" ? { OR: [{ salaryPeriod: null }, { salaryPeriod: "month" }] } : { salaryPeriod: period }];
+    if (from !== undefined) {
+      const atLeast = Math.max(1, Math.ceil(from / f)); // stored amount whose month value reaches "from"
+      and.push({ OR: [{ salaryMax: { gte: atLeast } }, { salaryMax: null, salaryMin: { gte: atLeast } }] });
+    }
+    if (to !== undefined) {
+      const atMost = Math.floor(to / f);
+      and.push({ OR: [{ salaryMin: { gt: 0, lte: atMost } }, { salaryMin: null, salaryMax: { gt: 0, lte: atMost } }] });
+    }
+    return { AND: and };
+  });
+  return { AND: [{ OR: [{ salaryCurrency: null }, { salaryCurrency: "ETB" }] }, { OR: perPeriod }] };
 }
 
 /** Search words (max 5, 2+ chars). Every word must appear in the title, company, summary or skills. */

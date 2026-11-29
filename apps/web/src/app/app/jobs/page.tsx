@@ -17,6 +17,7 @@ import {
   EMPTY_FILTERS,
   feedStateToParams,
   parseFeedState,
+  payRangeLabel,
   POSTED_LABEL,
   toQuery,
   type FeedState,
@@ -135,6 +136,7 @@ function Feed() {
     ...(state.posted ? [{ key: "posted", label: POSTED_LABEL[state.posted], clear: () => update({ posted: null }) }] : []),
     ...(state.closing ? [{ key: "closing", label: "Closing soon", clear: () => update({ closing: false }) }] : []),
     ...(state.salary ? [{ key: "salary", label: "Shows salary", clear: () => update({ salary: false }) }] : []),
+    ...(payRangeLabel(state.payFrom, state.payTo) ? [{ key: "pay", label: payRangeLabel(state.payFrom, state.payTo)!, clear: () => update({ payFrom: null, payTo: null }) }] : []),
   ];
 
   return (

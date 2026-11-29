@@ -152,6 +152,8 @@ export function feedParams(q: JobFeedQuery): string {
   if (q.postedWithin) p.set("posted", q.postedWithin);
   if (q.closingSoon) p.set("closing", "1");
   if (q.salaryStated) p.set("salary", "1");
+  if (q.salaryFrom !== undefined) p.set("pay_from", String(q.salaryFrom));
+  if (q.salaryTo !== undefined) p.set("pay_to", String(q.salaryTo));
   if (q.similarTo) p.set("similar", q.similarTo);
   if (q.cursor) p.set("cursor", q.cursor);
   if (q.limit) p.set("limit", String(q.limit));

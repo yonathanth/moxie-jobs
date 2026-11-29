@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Job } from "@ethio/db";
 import { applyPrompt, cvTailorPrompt, planPerks, sharedJob } from "../src/bot/bot.messages";
-import { balanceTop, decodeCursor, employerTypes, encodeCursor, searchTerms, teaserOf, toCard, toPublic } from "../src/jobs/jobs.mapper";
+import { balanceTop, decodeCursor, employerTypes, encodeCursor, salaryRangeWhere, searchTerms, teaserOf, toCard, toPublic } from "../src/jobs/jobs.mapper";
 
 const job = (o: Partial<Job> = {}): Job =>
   ({
@@ -200,5 +200,30 @@ describe("balanceTop", () => {
     expect(balanceTop([], ["P9"], isP, k)).toEqual([]);
     expect(balanceTop(["a"], [], isP, k)).toEqual(["a"]);
     expect(balanceTop(["P1", "P2", "P3"], [], isP, k)).toEqual(["P3", "P1", "P2"]);
+  });
+});
+
+describe("salaryRangeWhere", () => {
+  it("no range → no filter", () => {
+    expect(salaryRangeWhere(undefined, undefined)).toBeNull();
+  });
+
+  it("converts the monthly range to each pay period's stored amounts (ETB or no currency only)", () => {
+    const w = salaryRangeWhere(10_000, 20_000) as { AND: [unknown, { OR: { AND: unknown[] }[] }] };
+    expect(w.AND[0]).toEqual({ OR: [{ salaryCurrency: null }, { salaryCurrency: "ETB" }] });
+    const [month, year, day, hour] = w.AND[1].OR.map((p) => p.AND);
+    expect(month![0]).toEqual({ OR: [{ salaryPeriod: null }, { salaryPeriod: "month" }] });
+    expect(month![1]).toEqual({ OR: [{ salaryMax: { gte: 10_000 } }, { salaryMax: null, salaryMin: { gte: 10_000 } }] });
+    expect(month![2]).toEqual({ OR: [{ salaryMin: { gt: 0, lte: 20_000 } }, { salaryMin: null, salaryMax: { gt: 0, lte: 20_000 } }] });
+    expect(year![1]).toEqual({ OR: [{ salaryMax: { gte: 120_000 } }, { salaryMax: null, salaryMin: { gte: 120_000 } }] });
+    expect(day![1]).toEqual({ OR: [{ salaryMax: { gte: 385 } }, { salaryMax: null, salaryMin: { gte: 385 } }] });
+    expect(hour![2]).toEqual({ OR: [{ salaryMin: { gt: 0, lte: 96 } }, { salaryMin: null, salaryMax: { gt: 0, lte: 96 } }] });
+  });
+
+  it("either end alone", () => {
+    const onlyFrom = salaryRangeWhere(15_000, undefined) as { AND: [unknown, { OR: { AND: unknown[] }[] }] };
+    expect(onlyFrom.AND[1].OR[0]!.AND).toHaveLength(2);
+    const onlyTo = salaryRangeWhere(undefined, 8_000) as { AND: [unknown, { OR: { AND: unknown[] }[] }] };
+    expect(onlyTo.AND[1].OR[0]!.AND[1]).toEqual({ OR: [{ salaryMin: { gt: 0, lte: 8_000 } }, { salaryMin: null, salaryMax: { gt: 0, lte: 8_000 } }] });
   });
 });

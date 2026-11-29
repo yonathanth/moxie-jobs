@@ -180,6 +180,9 @@ export interface JobFeedQuery {
   closingSoon?: boolean;
   /** Only jobs that state a salary figure. */
   salaryStated?: boolean;
+  /** Monthly pay range in birr (either end optional): only jobs whose stated pay overlaps it. */
+  salaryFrom?: number;
+  salaryTo?: number;
   /** Jobs like this one (same profession, else same category), excluding it. */
   similarTo?: string;
   cursor?: string;

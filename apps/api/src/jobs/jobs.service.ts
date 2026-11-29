@@ -6,7 +6,7 @@ import { jobShareCaption } from "../bot/bot.messages";
 import { ENV, type Env } from "../config/config.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { SettingsService } from "../settings/settings.service";
-import { balanceTop, decodeCursor, employerTypes, encodeCursor, searchTerms, toCard, toPublic } from "./jobs.mapper";
+import { balanceTop, decodeCursor, employerTypes, encodeCursor, salaryRangeWhere, searchTerms, toCard, toPublic } from "./jobs.mapper";
 
 const DAY = 24 * 3_600_000;
 const POSTED_MS: Record<PostedWithin, number> = { "1d": DAY, "3d": 3 * DAY, "7d": 7 * DAY, "30d": 30 * DAY };
@@ -111,6 +111,8 @@ export class JobsService {
     if (q.postedWithin) and.push({ firstSeenAt: { gte: new Date(now.getTime() - POSTED_MS[q.postedWithin]) } });
     if (q.closingSoon) and.push({ deadline: { not: null, lte: new Date(now.getTime() + 3 * DAY) } });
     if (q.salaryStated) and.push({ OR: [{ salaryMin: { not: null } }, { salaryMax: { not: null } }] });
+    const pay = salaryRangeWhere(q.salaryFrom, q.salaryTo);
+    if (pay) and.push(pay);
     return { AND: and };
   }
 
