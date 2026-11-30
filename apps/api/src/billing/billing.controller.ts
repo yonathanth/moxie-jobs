@@ -10,7 +10,7 @@ import { BillingService } from "./billing.service";
 
 // Weekly plans are no longer sold.
 // How they pay: a Chapa method id and the phone registered with it (checked again in the service).
-const payWith = { method: z.string().trim().min(1).max(40), phone: z.string().trim().min(9).max(20) };
+const payWith = { method: z.string().trim().min(1).max(40), phone: z.string().trim().max(20).default("") }; // phone: optional for "Bank or card"
 const checkoutSchema = z.object({ plan: z.enum(PAID_PLANS), period: z.enum(SOLD_PERIODS), ...payWith }).strict();
 const packCheckoutSchema = z.object({ pack: z.enum(CV_PACKS), cvId: z.uuid().optional(), ...payWith }).strict();
 const otpSchema = z.object({ otp: z.string().trim().regex(/^d{4,8}$/, "Enter the code you received") }).strict();

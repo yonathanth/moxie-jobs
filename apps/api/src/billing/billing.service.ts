@@ -29,6 +29,7 @@ import {
   type PricingDto,
   CV_PACKS,
   CV_PACK_CONTENTS,
+  HOSTED_METHOD,
   cvPacks,
   resolveCvPackPrices,
   type CvPackId,
@@ -45,6 +46,8 @@ import { ChapaClient, ChapaError, type ChapaPayment } from "./chapa.client";
 const VERIFY_GAP_MS = 3_000;
 /** Chapa's prompts expire within minutes; a charge still pending after this is closed as failed. */
 const ABANDON_AFTER_MS = 30 * 60_000;
+/** Chapa's payment page ("Bank or card") stays valid about a day. */
+const HOSTED_ABANDON_AFTER_MS = 24 * 60 * 60_000;
 /** Pending payments are re-checked this often, in case Chapa's webhook never arrives. */
 const RECONCILE_EVERY_MS = 2 * 60_000;
 /** Chapa's list of wallets and banks is cached this long. */
@@ -158,8 +161,9 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     return this.startCharge(user, payment, pay.phone);
   }
 
-  /** Checks the wallet (one Chapa offers) and the phone number before anything is created. */
-  private async payWith(req: PayWith): Promise<{ method: string; phone: string }> {
+  /** Checks the wallet (one Chapa offers) and the phone number before anything is created. "Bank or card" needs no phone. */
+  private async payWith(req: PayWith): Promise<{ method: string; phone: string | null }> {
+    if (req.method === HOSTED_METHOD) return { method: HOSTED_METHOD, phone: normalizePhone(req.phone ?? "") };
     const phone = normalizePhone(req.phone);
     if (!phone) throw new BadRequestException("Enter the phone number registered with your wallet, like 0912345678.");
     const methods = await this.methods();
@@ -169,9 +173,32 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     return { method: method.id, phone };
   }
 
-  /** Asks Chapa to send the payment prompt to their phone. The Mini App then polls getPayment until it's settled. */
-  private async startCharge(user: User, payment: Payment, phone: string): Promise<CheckoutResponse> {
+  /**
+   * Asks Chapa to send the payment prompt to their phone, or (Bank or card) for its payment page. The Mini App
+   * then polls getPayment until it's settled.
+   */
+  private async startCharge(user: User, payment: Payment, phone: string | null): Promise<CheckoutResponse> {
     try {
+      if (payment.paymentVia === HOSTED_METHOD) {
+        const reference = merchantReference(payment.id);
+        const page = await this.chapa!.hosted({
+          amountCents: toCents(payment.amount),
+          reference,
+          idempotencyKey: payment.id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          phone,
+          callbackUrl: new URL("/billing/chapa/webhook", this.env.PUBLIC_API_URL).toString(),
+          returnUrl: new URL(`/billing/done?payment=${payment.id}`, this.env.WEB_APP_URL).toString(),
+          title: "Gursha Jobs",
+          description: describe(payment),
+        });
+        // Chapa gives no reference for its page: we look the payment up by ours.
+        await this.prisma.payment.update({ where: { id: payment.id }, data: { providerTxnId: reference } });
+        this.logger.log(`checkout page ${payment.id} user=${payment.userId} ${payment.plan}/${payment.period} ${payment.amount} ETB`);
+        return { paymentId: payment.id, auth: "redirect", url: page.checkoutUrl };
+      }
+      if (!phone) throw new BadRequestException("Enter the phone number registered with your wallet.");
       const charge = await this.chapa!.charge({
         method: payment.paymentVia!,
         amountCents: toCents(payment.amount),
@@ -241,10 +268,12 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     if (body.webhook_type !== undefined && body.webhook_type !== "payment") return;
     const chapaRef = typeof body.chapa_reference === "string" ? body.chapa_reference : null;
     const ours = typeof body.merchant_reference === "string" ? body.merchant_reference : null;
-    if (!chapaRef) return;
-    const payment = await this.prisma.payment.findFirst({ where: { provider: "chapa", providerTxnId: chapaRef } });
+    if (!chapaRef && !ours) return;
+    // Wallet charges are stored under Chapa's reference; "Bank or card" payments under ours.
+    const refs = [chapaRef, ours].filter((r): r is string => !!r);
+    const payment = await this.prisma.payment.findFirst({ where: { provider: "chapa", providerTxnId: { in: refs } } });
     if (!payment || (ours && merchantReference(payment.id) !== ours)) {
-      this.logger.warn(`Chapa webhook for an unknown payment: ${chapaRef}`);
+      this.logger.warn(`Chapa webhook for an unknown payment: ${chapaRef ?? ours}`);
       return;
     }
     this.lastVerify.delete(payment.id);
@@ -280,8 +309,9 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       else throw err;
     }
     let state = chapaState(remote.status);
+    const hosted = payment.paymentVia === HOSTED_METHOD;
     // USSD: Chapa may only settle the payment once asked to check it (its docs: poll validate after the prompt).
-    if (state === "pending") {
+    if (state === "pending" && !hosted) {
       const nudged = await this.chapa.validate({ reference: payment.providerTxnId, method: payment.paymentVia ?? "" }).catch(() => null);
       if (nudged && chapaState(nudged) !== "pending") {
         remote = await this.chapa.verify(payment.providerTxnId).catch(() => remote);
@@ -290,7 +320,8 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (state === "pending") {
-      if (Date.now() - payment.createdAt.getTime() > ABANDON_AFTER_MS) {
+      // Chapa's page stays open for a day; people may take a while on it.
+      if (Date.now() - payment.createdAt.getTime() > (hosted ? HOSTED_ABANDON_AFTER_MS : ABANDON_AFTER_MS)) {
         return this.prisma.payment.update({ where: { id }, data: { status: "failed", error: failureMessage("failed", "expired") } });
       }
       return payment;
@@ -305,6 +336,10 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       this.logger.error(`payment ${id}: amount mismatch (expected ${payment.amount} ETB, got ${String(remote.amount)} cents ${remote.currency ?? ""})`);
       await this.prisma.payment.updateMany({ where: { id, status: "pending" }, data: { status: "failed", error: "amount_mismatch" } });
       return this.prisma.payment.findUnique({ where: { id } });
+    }
+    if (hosted && remote.paymentMethod) {
+      // Keep how they actually paid on Chapa's page (cbebank, telebirr, card…).
+      await this.prisma.payment.update({ where: { id }, data: { paymentVia: `${HOSTED_METHOD}:${remote.paymentMethod}`.slice(0, 60) } }).catch(() => undefined);
     }
     return this.activate(payment);
   }
@@ -400,6 +435,13 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     }
     return updated;
   }
+}
+
+/** What Chapa's page says they're paying for. */
+function describe(p: Payment): string {
+  if ((CV_PACKS as readonly string[]).includes(p.plan)) return `${CV_PACK_CONTENTS[p.plan as CvPackId].name} CV pack`;
+  const plan = PLAN_NAME[p.plan as "pro" | "career"] ?? p.plan;
+  return p.period === "quarter" ? `${plan}, 3 months` : `${plan}, 1 month`;
 }
 
 function toDto(p: Payment): PaymentDto {

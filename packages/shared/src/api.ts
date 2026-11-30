@@ -79,9 +79,12 @@ export interface PricingDto {
   packs: CvPackDto[];
 }
 
+/** "Bank or card": Chapa's own payment page (opened from the Mini App), for banks that can't be charged directly. */
+export const HOSTED_METHOD = "hosted";
+
 /**
- * How the person pays, inside the Mini App (Chapa direct charge, no redirect): the wallet or bank
- * (`PayMethodDto.id`) and the phone number registered with it. Chapa then sends a prompt to that phone.
+ * How the person pays: a wallet (`PayMethodDto.id`, Chapa direct charge inside the Mini App) and the phone
+ * registered with it, so Chapa sends a prompt to that phone; or HOSTED_METHOD (phone optional).
  */
 export interface PayWith {
   method: string;
@@ -101,8 +104,10 @@ export interface CheckoutRequest extends PayWith {
 
 export interface CheckoutResponse {
   paymentId: string;
-  /** ussd: approve the prompt on your phone. otp: type the code you got (POST /billing/payments/:id/otp). */
-  auth: "ussd" | "otp";
+  /** ussd: approve the prompt on your phone. otp: type the code you got (POST /billing/payments/:id/otp). redirect: open `url` (Chapa's page). */
+  auth: "ussd" | "otp" | "redirect";
+  /** Chapa's payment page (redirect only). */
+  url?: string;
 }
 
 /** A wallet or bank people can pay with, from Chapa (`GET /billing/methods`). */

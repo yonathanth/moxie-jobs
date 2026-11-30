@@ -1,22 +1,23 @@
 "use client";
 
 import clsx from "clsx";
-import { Check, ShieldCheck, Smartphone, XCircle } from "lucide-react";
+import { Check, ExternalLink, Landmark, ShieldCheck, Smartphone, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { BillingPeriod, CvPackId, PaidPlan, PaymentDto, PayMethodDto } from "@ethio/shared";
+import { HOSTED_METHOD, type BillingPeriod, type CvPackId, type PaidPlan, type PaymentDto, type PayMethodDto } from "@ethio/shared";
 import { usePackCheckout } from "@/components/cv/hooks";
 import { useCheckout, usePayMethods, usePayment, usePaymentOtp } from "@/components/miniapp/hooks";
 import { useSession } from "@/components/miniapp/session";
 import { localPhone } from "@/lib/phone";
 import { formatBirr } from "@/lib/plans";
-import { haptic } from "@/lib/telegram";
+import { getWebApp, haptic } from "@/lib/telegram";
 import { Button, ErrorText, IconTile, Skeleton, Spinner } from "./ui";
 
 /**
  * Paying inside the Mini App (Chapa direct charge, no redirect):
  *   pick a wallet or bank → the phone number on it → Pay → Chapa sends a prompt to that phone →
  *   they approve it with their PIN (or type the code some wallets send) → we see it and call onPaid.
- * Used by the paywall, the Plans page and the CV pack flows. Renders only its content: the caller
+ * "Bank or card" (last option) opens Chapa's own payment page instead (banks like CBE Mobile Banking, cards);
+ * the app waits for it the same way. Used by the paywall, the Plans page and the CV pack flows. Renders only its content: the caller
  * provides the sheet, modal or page around it.
  */
 
@@ -40,7 +41,20 @@ function save(method: string, phone: string) {
   }
 }
 
-type Step = { kind: "form" } | { kind: "approve"; paymentId: string; auth: "ussd" | "otp"; method: PayMethodDto; phone: string };
+/** The last option: Chapa's page, for banks and cards that can't be charged from here. */
+const BANK_OR_CARD: PayMethodDto = { id: HOSTED_METHOD, name: "Bank or card", logo: null, minAmount: 1 };
+
+/** Chapa's page opens in Telegram's browser (over the Mini App); outside Telegram, a new tab. */
+function openPayPage(url: string) {
+  const wa = getWebApp();
+  if (wa) wa.openLink(url);
+  else window.open(url, "_blank", "noopener");
+}
+
+type Step =
+  | { kind: "form" }
+  | { kind: "approve"; paymentId: string; auth: "ussd" | "otp"; method: PayMethodDto; phone: string }
+  | { kind: "page"; paymentId: string; url: string };
 
 export function PayWithChapa({
   purchase,
@@ -58,6 +72,9 @@ export function PayWithChapa({
   onCancel: () => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "form" });
+  if (step.kind === "page") {
+    return <OnPayPage key={step.paymentId} step={step} amount={amount} onPaid={onPaid} onRetry={() => setStep({ kind: "form" })} />;
+  }
   if (step.kind === "approve") {
     return (
       <Approve
@@ -83,7 +100,7 @@ function PayForm({
   purchase: Purchase;
   amount: number;
   label: string;
-  onStarted: (s: Extract<Step, { kind: "approve" }>) => void;
+  onStarted: (s: Exclude<Step, { kind: "form" }>) => void;
   onCancel: () => void;
 }) {
   const { me } = useSession();
@@ -99,10 +116,14 @@ function PayForm({
   const [touched, setTouched] = useState(false);
 
   const list = methods.data ?? [];
-  const usable = list.filter((m) => m.minAmount <= amount);
+  // Wallets Chapa can charge from here, then "Bank or card" (only when payments work at all).
+  const usable = [...list.filter((m) => m.minAmount <= amount), ...(list.length ? [BANK_OR_CARD] : [])];
   const method = usable.find((m) => m.id === methodId) ?? usable[0] ?? null;
   const normalized = localPhone(phone);
-  const phoneError = !normalized
+  const isPage = method?.id === HOSTED_METHOD;
+  const phoneError = isPage
+    ? null
+    : !normalized
     ? "Enter a 10-digit number, like 0912345678."
     : method?.id === "mpesa" && !normalized.startsWith("07")
       ? "M-Pesa numbers start with 07."
@@ -110,18 +131,24 @@ function PayForm({
 
   const pay = () => {
     setTouched(true);
-    if (!method || phoneError || !normalized) {
+    if (!method || phoneError || (!isPage && !normalized)) {
       haptic.error();
       return;
     }
     haptic.select();
-    save(method.id, normalized);
+    const number = normalized ?? "";
+    if (!isPage) save(method.id, number);
     const done = {
-      onSuccess: (r: { paymentId: string; auth: "ussd" | "otp" }) => onStarted({ kind: "approve", paymentId: r.paymentId, auth: r.auth, method, phone: normalized }),
+      onSuccess: (r: { paymentId: string; auth: "ussd" | "otp" | "redirect"; url?: string }) => {
+        if (r.auth === "redirect" && r.url) {
+          openPayPage(r.url);
+          onStarted({ kind: "page", paymentId: r.paymentId, url: r.url });
+        } else onStarted({ kind: "approve", paymentId: r.paymentId, auth: r.auth === "otp" ? "otp" : "ussd", method, phone: number });
+      },
       onError: () => haptic.error(),
     };
-    if (purchase.kind === "plan") plan.mutate({ plan: purchase.plan, period: purchase.period, method: method.id, phone: normalized }, done);
-    else pack.mutate({ pack: purchase.pack, cvId: purchase.cvId, method: method.id, phone: normalized }, done);
+    if (purchase.kind === "plan") plan.mutate({ plan: purchase.plan, period: purchase.period, method: method.id, phone: number }, done);
+    else pack.mutate({ pack: purchase.pack, cvId: purchase.cvId, method: method.id, phone: number }, done);
   };
 
   return (
@@ -164,7 +191,11 @@ function PayForm({
                   selected ? "border-ink bg-surface ring-1 ring-ink" : "border-separator bg-surface",
                 )}
               >
-                {m.logo ? (
+                {m.id === HOSTED_METHOD ? (
+                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-neutral-100 text-hint">
+                    <Landmark className="size-4" />
+                  </span>
+                ) : m.logo ? (
                   // eslint-disable-next-line @next/next/no-img-element -- Chapa's logo files
                   <img src={m.logo} alt="" className="size-7 shrink-0 rounded-md object-contain" />
                 ) : (
@@ -178,6 +209,9 @@ function PayForm({
         </div>
       )}
 
+      {isPage ? (
+        <p className="mt-4 text-[13px] text-hint">Chapa&apos;s payment page opens. Pay there with your bank (CBE Mobile Banking and others) or a card, then come back here.</p>
+      ) : (
       <label className="mt-5 block">
         <span className="text-[15px] font-semibold">{method ? `Phone number on ${method.name}` : "Phone number"}</span>
         <input
@@ -194,7 +228,8 @@ function PayForm({
           )}
         />
       </label>
-      {touched && phoneError && <p className="mt-1.5 text-[13px] text-danger">{phoneError}</p>}
+      )}
+      {!isPage && touched && phoneError && <p className="mt-1.5 text-[13px] text-danger">{phoneError}</p>}
 
       {error && (
         <div className="mt-3">
@@ -203,7 +238,7 @@ function PayForm({
       )}
       <div className="mt-5 flex flex-col gap-2">
         <Button variant="accent" loading={busy} disabled={!method} onClick={pay}>
-          Pay {formatBirr(amount)}
+          {isPage ? `Continue to payment page · ${formatBirr(amount)}` : `Pay ${formatBirr(amount)}`}
         </Button>
         <Button variant="ghost" onClick={onCancel} disabled={busy}>
           Cancel
@@ -211,7 +246,7 @@ function PayForm({
       </div>
       <p className="mt-2 flex items-center justify-center gap-1.5 text-center text-xs text-hint">
         <ShieldCheck className="size-3.5 shrink-0" />
-        Secure payment by Chapa. You approve it on your phone.
+        {isPage ? "Secure payment by Chapa." : "Secure payment by Chapa. You approve it on your phone."}
       </p>
     </div>
   );
@@ -324,6 +359,79 @@ function Approve({
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** "Bank or card": Chapa's page is open; we wait for it to confirm (polling, and Chapa's webhook on the server). */
+function OnPayPage({
+  step,
+  amount,
+  onPaid,
+  onRetry,
+}: {
+  step: Extract<Step, { kind: "page" }>;
+  amount: number;
+  onPaid: (p: PaymentDto) => void;
+  onRetry: () => void;
+}) {
+  const status = usePayment(step.paymentId);
+  const state = status.data?.status ?? "pending";
+  const handed = useRef(false);
+  useEffect(() => {
+    if (state === "paid" && status.data && !handed.current) {
+      handed.current = true;
+      haptic.success();
+      onPaid(status.data);
+    } else if (state === "failed" || state === "cancelled") haptic.error();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  if (state === "failed" || state === "cancelled") {
+    return (
+      <div className="flex flex-col items-center pt-2 text-center">
+        <XCircle className="size-10 text-danger" />
+        <h2 className="mt-3 text-xl font-bold tracking-tight">{state === "cancelled" ? "Payment cancelled" : "Payment didn't go through"}</h2>
+        <p className="mt-1.5 text-[15px] text-hint">{status.data?.error ?? "The payment didn't go through."} No money was taken.</p>
+        <div className="mt-5 flex w-full flex-col gap-2">
+          <Button onClick={onRetry}>Try again</Button>
+        </div>
+      </div>
+    );
+  }
+  if (state === "paid") {
+    return (
+      <div className="flex flex-col items-center pt-2 text-center">
+        <IconTile tone="emerald">
+          <Check className="size-5" strokeWidth={3} />
+        </IconTile>
+        <h2 className="mt-3 text-xl font-bold tracking-tight">Payment received</h2>
+        <div className="mt-3">
+          <Spinner size="xs" />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col items-center pt-2 text-center">
+      <IconTile tone="neutral">
+        <Landmark className="size-5" />
+      </IconTile>
+      <h2 className="mt-3 text-xl font-bold tracking-tight">Finish on Chapa&apos;s page</h2>
+      <p className="mt-1.5 text-[15px] text-hint">Pay {formatBirr(amount)} with your bank or card on the page that opened, then come back here. We&apos;ll see it as soon as it&apos;s done.</p>
+      <div className="mt-4 flex items-center justify-center gap-2 text-sm text-hint">
+        <Spinner size="xs" />
+        Waiting for the payment…
+      </div>
+      <div className="mt-5 flex w-full flex-col gap-2">
+        <Button variant="secondary" onClick={() => openPayPage(step.url)}>
+          <ExternalLink className="size-4" />
+          Open the payment page again
+        </Button>
+        <Button variant="ghost" onClick={onRetry}>
+          Pay another way
         </Button>
       </div>
     </div>

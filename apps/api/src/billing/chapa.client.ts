@@ -132,6 +132,44 @@ export class ChapaClient {
     return { chapaReference: ref, authType: (str(d.auth_type) ?? "USSD").toUpperCase(), status: str(d.payment_status) ?? "PENDING", expiresAt: str(d.expires_at) };
   }
 
+  /**
+   * Chapa's own payment page (banks, cards and wallets), for people whose bank can't be charged directly.
+   * Returns the page's link (valid ~24 h). Chapa gives no reference here: verify by `reference` (ours).
+   */
+  async hosted(req: {
+    amountCents: number;
+    reference: string;
+    idempotencyKey: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    phone?: string | null;
+    callbackUrl?: string;
+    returnUrl: string;
+    title: string;
+    description: string;
+  }): Promise<{ checkoutUrl: string }> {
+    const json = await this.call("/payments/hosted", {
+      method: "POST",
+      idempotencyKey: req.idempotencyKey,
+      body: {
+        amount: req.amountCents,
+        currency: "ETB",
+        merchant_reference: req.reference,
+        customer: {
+          ...(req.firstName ? { first_name: req.firstName.slice(0, 50) } : {}),
+          ...(req.lastName ? { last_name: req.lastName.slice(0, 50) } : {}),
+          ...(req.phone ? { phone_number: req.phone } : {}),
+        },
+        return_url: req.returnUrl,
+        ...(req.callbackUrl ? { callback_url: req.callbackUrl } : {}),
+        customization: { title: req.title.slice(0, 40), description: req.description.slice(0, 80) },
+      },
+    });
+    const url = str(((json.data ?? {}) as Json).checkout_url);
+    if (!url) throw new ChapaError("Chapa didn't return a payment page", 502);
+    return { checkoutUrl: url };
+  }
+
   /** Submits the OTP, or (no otp) asks Chapa to check a USSD payment the person has answered. Returns the status it reports. */
   async validate(req: { reference: string; method: string; otp?: string }): Promise<string | null> {
     const json = await this.call("/payments/direct/validate", {
