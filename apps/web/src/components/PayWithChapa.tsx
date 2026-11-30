@@ -41,6 +41,12 @@ function save(method: string, phone: string) {
   }
 }
 
+/**
+ * "Bank or card" (Chapa's hosted page) is off: on our account Chapa only offers the same four wallets there
+ * (GET /v2/payments/methods lists no banks or cards). Turn it on once Chapa enables banks/cards.
+ */
+const OFFER_BANK_OR_CARD = false;
+
 /** The last option: Chapa's page, for banks and cards that can't be charged from here. */
 const BANK_OR_CARD: PayMethodDto = { id: HOSTED_METHOD, name: "Bank or card", logo: null, minAmount: 1 };
 
@@ -117,7 +123,7 @@ function PayForm({
 
   const list = methods.data ?? [];
   // Wallets Chapa can charge from here, then "Bank or card" (only when payments work at all).
-  const usable = [...list.filter((m) => m.minAmount <= amount), ...(list.length ? [BANK_OR_CARD] : [])];
+  const usable = [...list.filter((m) => m.minAmount <= amount), ...(OFFER_BANK_OR_CARD && list.length ? [BANK_OR_CARD] : [])];
   const method = usable.find((m) => m.id === methodId) ?? usable[0] ?? null;
   const normalized = localPhone(phone);
   const isPage = method?.id === HOSTED_METHOD;
