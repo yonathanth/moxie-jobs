@@ -380,28 +380,42 @@ function factsOf(job: PublicJobDto): string[] {
 const CONTENT_W = 1072;
 
 /**
- * The largest title size that still fits, so short titles span the width: one line at the biggest sizes,
- * two in the middle, three only when small. Geist bold averages ~0.56em a character; wrapping loses a
- * little, hence 0.92 of the width.
+ * The largest size from `sizes` at which `text` fits in `maxLines` lines across the content width.
+ * Geist bold averages ~0.56em a character; wrapping loses a little, hence 0.92 of the width.
  */
-function titleSize(title: string): number {
-  for (const size of [112, 100, 92, 84, 76, 60, 54]) {
+function fitSize(text: string, sizes: number[], maxLines: (size: number) => number): number {
+  for (const size of sizes) {
     const perLine = Math.floor((CONTENT_W * 0.92) / (size * 0.56));
-    const lines = Math.ceil(title.length / perLine);
-    if (lines <= (size >= 92 ? 1 : size >= 76 ? 2 : 3)) return size;
+    if (Math.ceil(text.length / perLine) <= maxLines(size)) return size;
   }
-  return 48;
+  return sizes[sizes.length - 1];
 }
 
-/** "An NGO is hiring:" (or "UNICEF is hiring:"), then the title across the full width, then place and deadline. */
+const clip = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t);
+
+/**
+ * The headline is who is hiring, big across the full width ("An NGO is hiring", "UNICEF is hiring"; the
+ * employer in orange), then the job title under it, then place and deadline.
+ */
 function Hiring({ who, title, facts }: { who: string; title: string; facts: string[] }) {
-  const shown = title.length > 140 ? `${title.slice(0, 139).trimEnd()}…` : title;
+  const name = clip(who, 60);
+  // One line when it fits big; two lines only at 80 and below, so the title and facts still fit under it.
+  const head = fitSize(`${name} is hiring`, [112, 104, 96, 80, 72, 64], (s) => (s > 80 ? 1 : 2));
+  const shown = clip(title, 110);
+  const sub = fitSize(shown, [46, 40, 36, 32], () => 2);
+  const words = [...name.split(/\s+/).map((w) => ({ w, accent: true })), { w: "is", accent: false }, { w: "hiring", accent: false }];
   return (
     <div style={{ display: "flex", flexDirection: "column", width: CONTENT_W }}>
-      <div style={{ display: "flex", fontSize: 36, fontWeight: 700, color: ACCENT_STRONG, lineHeight: 1.2 }}>{`${who.length > 70 ? `${who.slice(0, 69).trimEnd()}…` : who} is hiring:`}</div>
-      <div style={{ display: "flex", marginTop: 14, fontSize: titleSize(shown), fontWeight: 700, lineHeight: 1.06, letterSpacing: -1.5, width: CONTENT_W }}>{shown}</div>
+      <div style={{ display: "flex", flexWrap: "wrap", width: CONTENT_W, fontSize: head, fontWeight: 700, lineHeight: 1.04, letterSpacing: -2 }}>
+        {words.map(({ w, accent }, i) => (
+          <div key={i} style={{ display: "flex", color: accent ? ACCENT : INK, marginRight: i < words.length - 1 ? head * 0.26 : 0 }}>
+            {w}
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "flex", marginTop: 18, fontSize: sub, fontWeight: 600, lineHeight: 1.15, letterSpacing: -0.5, color: INK, width: CONTENT_W }}>{shown}</div>
       {facts.length > 0 && (
-        <div style={{ display: "flex", gap: 14, marginTop: 28 }}>
+        <div style={{ display: "flex", gap: 14, marginTop: 24 }}>
           {facts.map((f) => (
             <Chip key={f}>{f}</Chip>
           ))}
@@ -410,6 +424,7 @@ function Hiring({ who, title, facts }: { who: string; title: string; facts: stri
     </div>
   );
 }
+
 
 /** A CV sheet with a "tailored" stamp, for the CV card. */
 function CvSheet({ stamp = "Made for this job" }: { stamp?: string }) {
