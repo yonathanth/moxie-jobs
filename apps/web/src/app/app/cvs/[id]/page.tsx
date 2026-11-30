@@ -8,20 +8,15 @@ import type { CvContent, CvDetailDto, CvReviewTip } from "@ethio/shared";
 import { CvEditor, type EditorTarget } from "@/components/cv/editor/CvEditor";
 import { CvPreview } from "@/components/cv/CvPreview";
 import { PackCards } from "@/components/cv/PackCards";
-import { useCv, useCvPreview, useCvTemplates, useDeleteCv, usePackCheckout, usePolishCv, useReviewCv, useSendCv, useUnlockCv, useUpdateCv } from "@/components/cv/hooks";
+import { PackPay, type PackPurchase } from "@/components/cv/flow";
+import { useCv, useCvPreview, useCvTemplates, useDeleteCv, usePolishCv, useReviewCv, useSendCv, useUnlockCv, useUpdateCv } from "@/components/cv/hooks";
 import { ScoreChip, ScoreSheet } from "@/components/cv/ScorePanel";
-import { useBackButton, usePayment, usePricing } from "@/components/miniapp/hooks";
+import { useBackButton, usePricing } from "@/components/miniapp/hooks";
 import { CvPageSkeleton, PaperSkeleton, TemplatesSkeleton } from "@/components/skeletons";
 import { Badge, Button, CenteredMessage, cx, Dialog, ErrorText, IconTile, Sheet, Skeleton, Spinner, StickyFooter } from "@/components/ui";
 import { BOT_URL } from "@/lib/config";
 import { scoreContent, type PolishTarget } from "@/lib/cv-score";
-import { getWebApp, haptic, openExternal } from "@/lib/telegram";
-
-function openCheckout(url: string) {
-  const wa = getWebApp();
-  if (wa) wa.openLink(url);
-  else window.open(url, "_blank", "noopener");
-}
+import { haptic, openExternal } from "@/lib/telegram";
 
 export default function CvPage() {
   const { id } = useParams<{ id: string }>();
@@ -59,7 +54,7 @@ function CvWorkspace({ initial }: { initial: CvDetailDto }) {
 
   const [tab, setTab] = useState<"preview" | "edit">("preview");
   const [sheet, setSheet] = useState<"score" | "design" | null>(null);
-  const [payment, setPayment] = useState<{ id: string; url: string } | null>(null);
+  const [payment, setPayment] = useState<PackPurchase | null>(null);
   const [draft, setDraft] = useState<CvContent>(() => structuredClone(initial.content));
   const [pendingSave, setPendingSave] = useState(false);
   const [target, setTarget] = useState<EditorTarget | null>(null);
@@ -289,7 +284,7 @@ function SaveChip({ state, onSave }: { state: "saved" | "saving" | "unsaved" | "
  * so a success dialog says so and offers where to go next. A locked CV (plan allowance used up) is
  * downloaded by unlocking it: with a CV credit if they have one, otherwise after buying a CV pack.
  */
-function Actions({ cv, onCheckout, flushing }: { cv: CvDetailDto; onCheckout: (p: { id: string; url: string }) => void; flushing: boolean }) {
+function Actions({ cv, onCheckout, flushing }: { cv: CvDetailDto; onCheckout: (p: PackPurchase) => void; flushing: boolean }) {
   const send = useSendCv(cv.id);
   const unlock = useUnlockCv(cv.id);
   const [done, setDone] = useState(false);
@@ -383,89 +378,44 @@ function DownloadedDialog({ cv, onClose }: { cv: Pick<CvDetailDto, "jobId" | "ki
 }
 
 /** Pick a CV pack; one of its credits unlocks this CV as soon as it's paid. */
-function PackSheet({ cvId, onClose, onCheckout }: { cvId: string; onClose: () => void; onCheckout: (p: { id: string; url: string }) => void }) {
+function PackSheet({ cvId, onClose, onCheckout }: { cvId: string; onClose: () => void; onCheckout: (p: PackPurchase) => void }) {
   const pricing = usePricing();
-  const checkout = usePackCheckout();
   return (
     <Sheet title="Get a CV pack to download" onClose={onClose}>
       <p className="mb-5 text-[13px] text-hint">One credit unlocks this CV and we send the PDF to your chat. The rest are yours for later.</p>
       {pricing.data ? (
         <PackCards
           packs={pricing.data.packs}
-          busyId={checkout.isPending ? checkout.variables?.pack : null}
-          disabled={checkout.isPending}
+          busyId={null}
+          disabled={false}
           onBuy={(pack) => {
             haptic.select();
-            checkout.mutate(
-              { pack, cvId },
-              {
-                onSuccess: (r) => {
-                  onCheckout({ id: r.paymentId, url: r.url });
-                  openCheckout(r.url);
-                },
-                onError: () => haptic.error(),
-              },
-            );
+            onCheckout({ pack, cvId });
           }}
         />
       ) : (
         <TemplatesSkeleton />
       )}
-      {checkout.error && (
-        <div className="mt-3">
-          <ErrorText>{checkout.error.message}</ErrorText>
-        </div>
-      )}
     </Sheet>
   );
 }
 
-function UnlockWaiting({ cv, payment, onDone }: { cv: CvDetailDto; payment: { id: string; url: string }; onDone: () => void }) {
-  const status = usePayment(payment.id);
+/** Paying for the pack inside the app; one of its credits unlocks this CV and the PDF goes to the chat. */
+function UnlockWaiting({ cv, payment, onDone }: { cv: CvDetailDto; payment: PackPurchase; onDone: () => void }) {
   const fresh = useCv(cv.id);
-  const state = status.data?.status ?? "pending";
-
-  useEffect(() => {
-    if (state === "paid") {
-      haptic.success();
-      void fresh.refetch();
-    } else if (state === "failed" || state === "cancelled") haptic.error();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
-
-  if (state === "paid") return <DownloadedDialog cv={cv} onClose={onDone} />;
-  if (state === "failed" || state === "cancelled") {
-    return (
-      <CenteredMessage
-        icon={<XCircle className="size-10 text-danger" />}
-        title={state === "cancelled" ? "Payment cancelled" : "Payment didn't go through"}
-        body="No money was taken. You can try again whenever you're ready."
-      >
-        <Button onClick={onDone}>Back to my CV</Button>
-      </CenteredMessage>
-    );
-  }
+  const [paid, setPaid] = useState(false);
+  if (paid) return <DownloadedDialog cv={cv} onClose={onDone} />;
   return (
-    <CenteredMessage
-      icon={
-        <IconTile tone="neutral">
-          <Clock className="size-5" />
-        </IconTile>
-      }
-      title="Finish paying in SantimPay"
-      body="Complete the payment on the page that opened, then come back. We'll send your CV to the chat as soon as it's confirmed."
-    >
-      <div className="flex flex-col gap-2">
-        <div className="mb-2 flex items-center justify-center gap-2 text-sm text-hint">
-          <Spinner />
-          Waiting for confirmation…
-        </div>
-        <Button onClick={() => openCheckout(payment.url)}>Open payment page again</Button>
-        <Button variant="ghost" onClick={onDone}>
-          Back
-        </Button>
-      </div>
-    </CenteredMessage>
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6 py-8 animate-fade-up">
+      <PackPay
+        purchase={payment}
+        onCancel={onDone}
+        onPaid={() => {
+          setPaid(true);
+          void fresh.refetch();
+        }}
+      />
+    </main>
   );
 }
 

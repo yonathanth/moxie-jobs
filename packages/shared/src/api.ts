@@ -79,21 +79,44 @@ export interface PricingDto {
   packs: CvPackDto[];
 }
 
+/**
+ * How the person pays, inside the Mini App (Chapa direct charge, no redirect): the wallet or bank
+ * (`PayMethodDto.id`) and the phone number registered with it. Chapa then sends a prompt to that phone.
+ */
+export interface PayWith {
+  method: string;
+  phone: string;
+}
+
 /** Buy a CV pack; with cvId, one of its credits unlocks that CV straight away. */
-export interface PackCheckoutRequest {
+export interface PackCheckoutRequest extends PayWith {
   pack: CvPackId;
   cvId?: string;
 }
 
-export interface CheckoutRequest {
+export interface CheckoutRequest extends PayWith {
   plan: PaidPlan;
   period: BillingPeriod;
 }
 
 export interface CheckoutResponse {
   paymentId: string;
-  /** SantimPay hosted checkout page. */
-  url: string;
+  /** ussd: approve the prompt on your phone. otp: type the code you got (POST /billing/payments/:id/otp). */
+  auth: "ussd" | "otp";
+}
+
+/** A wallet or bank people can pay with, from Chapa (`GET /billing/methods`). */
+export interface PayMethodDto {
+  /** Chapa's slug: telebirr, cbebirr, mpesa… */
+  id: string;
+  name: string;
+  logo: string | null;
+  /** Smallest amount it accepts, in Birr. */
+  minAmount: number;
+}
+
+export interface PaymentOtpRequest {
+  otp: string;
 }
 
 export interface PaymentDto {
@@ -105,6 +128,8 @@ export interface PaymentDto {
   status: "pending" | "paid" | "failed" | "cancelled";
   /** When the plan bought by this payment ends (paid only). */
   periodEnd: string | null;
+  /** Why it failed, in words people can act on (failed / cancelled only). */
+  error: string | null;
 }
 
 export interface AuthResponse {

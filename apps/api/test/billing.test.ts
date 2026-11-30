@@ -1,8 +1,6 @@
-import { generateKeyPairSync } from "node:crypto";
-import jwt from "jsonwebtoken";
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { amountMatches, nextPlanPeriod } from "../src/billing/billing.rules";
-import { classifyStatus, normalizeStatus, SantimPayClient } from "../src/billing/santimpay.client";
+import { amountCovers, chapaSignatureValid, chapaState, failureMessage, merchantReference, nextPlanPeriod, normalizePhone, toCents } from "../src/billing/billing.rules";
 
 const NOW = new Date("2026-11-21T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -33,102 +31,83 @@ describe("nextPlanPeriod", () => {
   });
 });
 
-describe("amountMatches", () => {
-  it("accepts SantimPay's string amounts and a missing amount", () => {
-    expect(amountMatches(129, "129")).toBe(true);
-    expect(amountMatches(129, "129.00")).toBe(true);
-    expect(amountMatches(129, 129)).toBe(true);
-    expect(amountMatches(129, undefined)).toBe(true);
-  });
-  it("rejects a different amount", () => {
-    expect(amountMatches(129, "1")).toBe(false);
-    expect(amountMatches(129, "128.5")).toBe(false);
-  });
-  it("accepts a total that includes the customer fee", () => {
-    expect(amountMatches(129, "131.58")).toBe(true);
+describe("chapaState", () => {
+  it("maps Chapa's statuses (verify: upper case, webhooks: lower case)", () => {
+    expect(chapaState("SUCCESS")).toBe("paid");
+    expect(chapaState("success")).toBe("paid");
+    expect(chapaState("FAILED")).toBe("failed");
+    expect(chapaState("BLOCKED")).toBe("failed");
+    expect(chapaState("CANCELLED")).toBe("cancelled");
+    expect(chapaState("PENDING")).toBe("pending");
+    expect(chapaState("INCOMPLETE")).toBe("pending");
+    expect(chapaState("AUTH_NEEDED")).toBe("pending");
+    expect(chapaState(undefined)).toBe("pending");
   });
 });
 
-describe("classifyStatus", () => {
-  it("maps SantimPay statuses", () => {
-    expect(classifyStatus("COMPLETED")).toBe("paid");
-    expect(classifyStatus("SUCCESS")).toBe("paid");
-    expect(classifyStatus("FAILED")).toBe("failed");
-    expect(classifyStatus("CANCELLED")).toBe("cancelled");
-    expect(classifyStatus("PENDING")).toBe("pending");
-    expect(classifyStatus(undefined)).toBe("pending");
+describe("amounts (Chapa v2 uses cents)", () => {
+  it("converts Birr to cents", () => {
+    expect(toCents(199)).toBe(19900);
+    expect(toCents(99.5)).toBe(9950);
+  });
+  it("accepts the price, more (a fee), and a missing amount", () => {
+    expect(amountCovers(199, 19900)).toBe(true);
+    expect(amountCovers(199, "19900")).toBe(true);
+    expect(amountCovers(199, "20398")).toBe(true);
+    expect(amountCovers(199, null)).toBe(true);
+  });
+  it("rejects less than the price", () => {
+    expect(amountCovers(199, 100)).toBe(false);
+    expect(amountCovers(199, "199")).toBe(false); // Birr reported as cents would be 1.99 Br
   });
 });
 
-describe("SantimPayClient.sign", () => {
-  it("produces an ES256 JWT whose payload is the JSON payload (as the SDK does)", () => {
-    const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-    const pem = privateKey.export({ type: "sec1", format: "pem" }).toString();
-    const client = new SantimPayClient({ merchantId: "m-1", privateKey: pem, baseUrl: "https://example.invalid" });
-    const payload = { amount: 129, paymentReason: "Ethio Jobs Pro (Month)", merchantId: "m-1", generated: 1_700_000_000 };
-    const token = client.sign(payload);
-    expect(jwt.decode(token, { complete: true })?.header.alg).toBe("ES256");
-    const verified = jwt.verify(token, publicKey.export({ type: "spki", format: "pem" }).toString(), { algorithms: ["ES256"] });
-    expect(typeof verified === "string" ? JSON.parse(verified) : verified).toEqual(payload);
+describe("normalizePhone", () => {
+  it("accepts the usual ways people write Ethiopian numbers", () => {
+    expect(normalizePhone("0912345678")).toBe("0912345678");
+    expect(normalizePhone("+251 91 234 5678")).toBe("0912345678");
+    expect(normalizePhone("251912345678")).toBe("0912345678");
+    expect(normalizePhone("912345678")).toBe("0912345678");
+    expect(normalizePhone("0712-345-678")).toBe("0712345678");
+  });
+  it("rejects anything else", () => {
+    expect(normalizePhone("0812345678")).toBeNull();
+    expect(normalizePhone("091234567")).toBeNull();
+    expect(normalizePhone("hello")).toBeNull();
   });
 });
 
-describe("normalizeStatus", () => {
-  it("reads the flat shape from the PDF", () => {
-    expect(normalizeStatus({ status: "COMPLETED", message: "payment successful", santimPayTxnId: "t-1", id: "p-1", paymentMethod: "Telebirr" })).toEqual({
-      status: "COMPLETED",
-      message: "payment successful",
-      santimPayTxnId: "t-1",
-      id: "p-1",
-      paymentMethod: "Telebirr",
-      amount: undefined,
-      currency: undefined,
-    });
-  });
-  it("reads the fullParams shape (SDK 2.0: details under data)", () => {
-    const s = normalizeStatus({ data: { Status: "COMPLETED", totalAmount: "201.99", amount: "199", currency: "ETB", txnId: "t-2", thirdPartyId: "p-2", paymentVia: "CBE Birr" } });
-    expect(s).toMatchObject({ status: "COMPLETED", amount: 201.99, currency: "ETB", santimPayTxnId: "t-2", id: "p-2", paymentMethod: "CBE Birr" });
-    expect(classifyStatus(s.status)).toBe("paid");
-  });
-  it("survives an empty response", () => {
-    expect(classifyStatus(normalizeStatus(null).status)).toBe("pending");
+describe("merchantReference", () => {
+  it("fits Chapa's 20 characters and is stable", () => {
+    const ref = merchantReference("8b0c6f0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f");
+    expect(ref).toBe("gj8b0c6f0e1d2a4c3b9e");
+    expect(ref.length).toBeLessThanOrEqual(20);
   });
 });
 
-describe("SantimPayClient.verifyCallback", () => {
-  const santim = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const santimPub = santim.publicKey.export({ type: "spki", format: "pem" }).toString();
-  const ours = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "sec1", format: "pem" }).toString();
-  const client = new SantimPayClient({ merchantId: "m-1", privateKey: ours, baseUrl: "https://example.invalid", publicKey: santimPub });
-  const body = { txnId: "t-1", thirdPartyId: "8b0c6f0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f", merId: "m-1", amount: "199", currency: "ETB", status: "COMPLETED" };
-  const signWith = (key: string | import("node:crypto").KeyObject, payload: object, alg: jwt.Algorithm = "ES256") =>
-    jwt.sign({ ...payload, iss: "santimpay" }, key, { algorithm: alg });
+describe("chapaSignatureValid", () => {
+  const secret = "whsec_test_0123456789abcdef";
+  const body = Buffer.from('{"event":"payment.success","chapa_reference":"CHA123","amount":"19900"}');
+  const sig = createHmac("sha256", secret).update(body).digest("hex");
+  it("accepts Chapa's HMAC of the exact body", () => {
+    expect(chapaSignatureValid(body, sig, secret)).toBe(true);
+    expect(chapaSignatureValid(body, sig.toUpperCase(), secret)).toBe(true);
+  });
+  it("rejects a changed body, another secret, or no signature", () => {
+    expect(chapaSignatureValid(Buffer.from(body.toString().replace("19900", "100")), sig, secret)).toBe(false);
+    expect(chapaSignatureValid(body, sig, "another-secret-value")).toBe(false);
+    expect(chapaSignatureValid(body, undefined, secret)).toBe(false);
+    expect(chapaSignatureValid(body, "abc", secret)).toBe(false);
+  });
+});
 
-  it("accepts a genuine callback (header name in any case)", () => {
-    const token = signWith(santim.privateKey, body);
-    expect(client.verifyCallback({ "signed-token": token }, body)).toMatchObject(body);
-    expect(client.verifyCallback({ "Signed-Token": token }, body)).toMatchObject(body);
-  });
-  it("rejects a missing header", () => {
-    expect(() => client.verifyCallback({}, body)).toThrow(/missing/);
-  });
-  it("rejects a token signed by someone else", () => {
-    const other = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
-    expect(() => client.verifyCallback({ "signed-token": signWith(other, body) }, body)).toThrow();
-  });
-  it("rejects HS256 tokens (key confusion)", () => {
-    expect(() => client.verifyCallback({ "signed-token": signWith(santimPub, body, "HS256") }, body)).toThrow();
-  });
-  it("rejects a body edited after signing", () => {
-    const token = signWith(santim.privateKey, body);
-    expect(() => client.verifyCallback({ "signed-token": token }, { ...body, amount: "1" })).toThrow(/amount/);
-  });
-  it("rejects a callback for another merchant", () => {
-    const other = { ...body, merId: "m-2" };
-    expect(() => client.verifyCallback({ "signed-token": signWith(santim.privateKey, other) }, other)).toThrow(/merchant/);
-  });
-  it("uses SantimPay's built-in key by default", () => {
-    const plain = new SantimPayClient({ merchantId: "m-1", privateKey: ours, baseUrl: "https://example.invalid" });
-    expect(() => plain.verifyCallback({ "signed-token": signWith(santim.privateKey, body) }, body)).toThrow();
+describe("failureMessage", () => {
+  it("says what happened in plain words", () => {
+    expect(failureMessage("cancelled")).toMatch(/cancelled/);
+    expect(failureMessage("failed", "INSUFFICIENT_BALANCE")).toMatch(/enough money/);
+    expect(failureMessage("failed", "expired")).toMatch(/expired/);
+    // Chapa's real wording when the telebirr prompt is declined (seen live, 2026-11-30).
+    expect(failureMessage("failed", "The user cancels the payment of the USSD Push service.")).toMatch(/cancelled on your phone/);
+    expect(failureMessage("failed", "something odd")).toBe("The payment didn't go through.");
   });
 });

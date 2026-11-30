@@ -32,10 +32,11 @@ import {
   type PlanLimits,
   type PricingDto,
 } from "@ethio/shared";
-import { useCheckout, usePayment, usePricing, useRefreshMe } from "@/components/miniapp/hooks";
+import { usePricing, useRefreshMe } from "@/components/miniapp/hooks";
 import { useSession } from "@/components/miniapp/session";
 import { formatBirr, paywallTagline, planBenefits, savingVsMonthly } from "@/lib/plans";
-import { getWebApp, haptic } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
+import { PayWithChapa } from "./PayWithChapa";
 import { Portal } from "./Portal";
 import { Button, ErrorText, IconTile, Spinner } from "./ui";
 
@@ -43,7 +44,7 @@ import { Button, ErrorText, IconTile, Spinner } from "./ui";
  * Paywalls: shown the moment a user tries something their plan doesn't allow
  * (one more profession, a whole category, a locked job, AI CV fixes...).
  * `paywall.gate(reason)` opens one sheet that sells the plans lifting that
- * limit: pick Pro or Career, pick monthly or 3 months, pay in SantimPay, and
+ * limit: pick Pro or Career, pick monthly or 3 months, pay right in the app (Chapa), and
  * once it's confirmed the sheet closes where the user was (or goes to
  * `then`), with the new plan already applied. Returns false when no plan
  * allows more (just the normal max).
@@ -51,13 +52,6 @@ import { Button, ErrorText, IconTile, Spinner } from "./ui";
 
 export type PaywallReason = "professions" | "categories" | "fields" | "locations" | "premium_job" | "daily_cap" | "cv_ai" | "cvs" | "renew";
 type Period = (typeof SOLD_PERIODS)[number];
-
-/** Hosted checkout must open outside the Mini App webview. */
-export function openCheckout(url: string) {
-  const wa = getWebApp();
-  if (wa) wa.openLink(url);
-  else window.open(url, "_blank", "noopener");
-}
 
 const LIMIT_KEY: Partial<Record<PaywallReason, keyof PlanLimits>> = {
   professions: "maxProfessions",
@@ -201,7 +195,7 @@ export function PaywallProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-type Step = { kind: "plans" } | { kind: "period"; plan: PaidPlan } | { kind: "paying"; plan: PaidPlan; period: Period; paymentId: string; url: string };
+type Step = { kind: "plans" } | { kind: "period"; plan: PaidPlan } | { kind: "paying"; plan: PaidPlan; period: Period };
 
 function PaywallSheet({
   reason,
@@ -261,16 +255,16 @@ function PaywallSheet({
               limits={limitsOf(step.plan)}
               pricing={pricing}
               onBack={() => setStep({ kind: "plans" })}
-              onStarted={(period, paymentId, url) => setStep({ kind: "paying", plan: step.plan, period, paymentId, url })}
+              onContinue={(period) => setStep({ kind: "paying", plan: step.plan, period })}
             />
           )}
-          {step.kind === "paying" && (
+          {step.kind === "paying" && pricing && (
             <PayingStep
               plan={step.plan}
-              paymentId={step.paymentId}
-              url={step.url}
+              period={step.period}
+              amount={pricing.prices[step.plan][step.period]}
               then={then}
-              onRetry={() => setStep({ kind: "period", plan: step.plan })}
+              onBack={() => setStep({ kind: "period", plan: step.plan })}
               onClose={onClose}
             />
           )}
@@ -366,30 +360,20 @@ function PeriodStep({
   limits,
   pricing,
   onBack,
-  onStarted,
+  onContinue,
 }: {
   plan: PaidPlan;
   limits: PlanLimits;
   pricing: PricingDto;
   onBack: () => void;
-  onStarted: (period: Period, paymentId: string, url: string) => void;
+  onContinue: (period: Period) => void;
 }) {
-  const checkout = useCheckout();
   const [period, setPeriod] = useState<Period>("month");
   const prices = pricing.prices[plan];
 
   const pay = () => {
     haptic.select();
-    checkout.mutate(
-      { plan, period },
-      {
-        onSuccess: (res) => {
-          openCheckout(res.url);
-          onStarted(period, res.paymentId, res.url);
-        },
-        onError: () => haptic.error(),
-      },
-    );
+    onContinue(period);
   };
 
   return (
@@ -447,104 +431,69 @@ function PeriodStep({
         })}
       </div>
 
-      {checkout.error && (
-        <div className="mt-3">
-          <ErrorText>{checkout.error.message}</ErrorText>
-        </div>
-      )}
       <div className="mt-5">
-        <Button variant="accent" loading={checkout.isPending} onClick={pay}>
+        <Button variant="accent" onClick={pay}>
           Continue to payment · {formatBirr(prices[period])}
         </Button>
       </div>
       <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-hint">
         <ShieldCheck className="size-3.5 shrink-0" />
-        Secure payment by SantimPay: Telebirr, CBE Birr, M-Pesa or your bank.
+        Pay with telebirr, CBE Birr or M-Pesa, right here.
       </p>
     </>
   );
 }
 
-/** Waits for SantimPay to confirm, then applies the plan and returns the user to what they wanted. */
+/** Pays inside the Mini App, then applies the plan and returns the user to what they wanted. */
 function PayingStep({
   plan,
-  paymentId,
-  url,
+  period,
+  amount,
   then,
-  onRetry,
+  onBack,
   onClose,
 }: {
   plan: PaidPlan;
-  paymentId: string;
-  url: string;
+  period: Period;
+  amount: number;
   then?: string;
-  onRetry: () => void;
+  onBack: () => void;
   onClose: () => void;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const refresh = useRefreshMe();
-  const status = usePayment(paymentId);
-  const state = status.data?.status ?? "pending";
+  const [paid, setPaid] = useState(false);
 
-  useEffect(() => {
-    if (state === "paid") {
-      haptic.success();
-      // New limits everywhere: /me, then every list and job that was locked or capped.
-      refresh.mutate(undefined, {
-        onSettled: () => {
-          void queryClient.invalidateQueries();
-          onClose();
-          if (then) router.push(then);
-        },
-      });
-    } else if (state === "failed" || state === "cancelled") {
-      haptic.error();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
-
-  if (state === "failed" || state === "cancelled") {
+  if (paid) {
     return (
       <div className="flex flex-col items-center pt-4 text-center">
-        <XCircle className="size-10 text-danger" />
-        <h2 id="paywall-title" className="mt-3 text-xl font-bold tracking-tight">
-          {state === "cancelled" ? "Payment cancelled" : "Payment didn't go through"}
+        <IconTile tone="neutral">
+          <Spinner />
+        </IconTile>
+        <h2 id="paywall-title" className="mt-4 text-xl font-bold tracking-tight">
+          Switching you to {PLAN_NAME[plan]}…
         </h2>
-        <p className="mt-1.5 text-[15px] text-hint">No money was taken. You can try again whenever you&apos;re ready.</p>
-        <div className="mt-5 flex w-full flex-col gap-2">
-          <Button onClick={onRetry}>Try again</Button>
-          <Button variant="ghost" onClick={onClose}>
-            Not now
-          </Button>
-        </div>
       </div>
     );
   }
-
   return (
-    <div className="flex flex-col items-center pt-4 text-center">
-      <IconTile tone="neutral">{state === "paid" ? <Spinner /> : <Clock className="size-5" />}</IconTile>
-      <h2 id="paywall-title" className="mt-4 text-xl font-bold tracking-tight">
-        {state === "paid" ? `Switching you to ${PLAN_NAME[plan]}…` : "Finish paying in SantimPay"}
-      </h2>
-      {state !== "paid" && (
-        <>
-          <p className="mt-1.5 text-[15px] text-hint">Complete the payment on the page that opened, then come back. {PLAN_NAME[plan]} switches on as soon as it&apos;s confirmed.</p>
-          <div className="mt-4 flex items-center justify-center gap-2 text-sm text-hint">
-            <Spinner />
-            Waiting for confirmation…
-          </div>
-          <div className="mt-5 flex w-full flex-col gap-2">
-            <Button variant="secondary" onClick={() => openCheckout(url)}>
-              Open payment page again
-            </Button>
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-          </div>
-        </>
-      )}
-    </div>
+    <PayWithChapa
+      purchase={{ kind: "plan", plan, period }}
+      amount={amount}
+      label={`${PLAN_NAME[plan]} · ${PERIOD_LABEL[period]}`}
+      onCancel={onBack}
+      onPaid={() => {
+        setPaid(true);
+        // New limits everywhere: /me, then every list and job that was locked or capped.
+        refresh.mutate(undefined, {
+          onSettled: () => {
+            void queryClient.invalidateQueries();
+            onClose();
+            if (then) router.push(then);
+          },
+        });
+      }}
+    />
   );
 }

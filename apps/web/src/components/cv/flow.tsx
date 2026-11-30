@@ -1,17 +1,16 @@
 "use client";
 
-import { Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CvQuotaDto } from "@ethio/shared";
+import { CV_PACK_CONTENTS, type CvPackId, type CvQuotaDto } from "@ethio/shared";
 import { PackCards } from "./PackCards";
-import { usePackCheckout } from "./hooks";
-import { usePayment, usePricing } from "../miniapp/hooks";
+import { usePricing } from "../miniapp/hooks";
 import { useSession } from "../miniapp/session";
 import { MoxieLoader } from "../moxie";
 import { usePaywall } from "../paywall";
-import { Button, CenteredMessage, ErrorText, IconTile, Sheet, Skeleton } from "../ui";
+import { PayWithChapa } from "../PayWithChapa";
+import { Sheet, Skeleton } from "../ui";
 import { formatBirr } from "@/lib/plans";
-import { getWebApp, haptic } from "@/lib/telegram";
+import { haptic } from "@/lib/telegram";
 
 /** Shared by the CV flows: the new-CV modal (CV tab) and the tailor page (from a job). */
 
@@ -75,28 +74,24 @@ export function useWorkingHold() {
 }
 
 
-export function openCheckout(url: string) {
-  const wa = getWebApp();
-  if (wa) wa.openLink(url);
-  else window.open(url, "_blank", "noopener");
-}
+/** A CV pack they chose to buy (paid in PackWaiting), optionally for a locked CV it then unlocks. */
+export type PackPurchase = { pack: CvPackId; cvId?: string };
 
 /** Out of CVs: pick a pack. After paying, the CV they were making is made straight away. */
-export function PackPrompt({ message, onClose, onCheckout }: { message: string; onClose: () => void; onCheckout: (p: { id: string; url: string }) => void }) {
+export function PackPrompt({ message, onClose, onCheckout }: { message: string; onClose: () => void; onCheckout: (p: PackPurchase) => void }) {
   const paywall = usePaywall();
   const pricing = usePricing();
-  const checkout = usePackCheckout();
   return (
     <Sheet title="Get more CVs" onClose={onClose}>
       <p className="mb-5 text-[13px] text-hint">{message} Pick a CV pack and we&apos;ll make this CV as soon as you&apos;ve paid. Nothing you typed is lost.</p>
       {pricing.data ? (
         <PackCards
           packs={pricing.data.packs}
-          busyId={checkout.isPending ? checkout.variables?.pack : null}
-          disabled={checkout.isPending}
+          busyId={null}
+          disabled={false}
           onBuy={(pack) => {
             haptic.select();
-            checkout.mutate({ pack }, { onSuccess: (r) => onCheckout({ id: r.paymentId, url: r.url }), onError: () => haptic.error() });
+            onCheckout({ pack });
           }}
         />
       ) : (
@@ -104,11 +99,6 @@ export function PackPrompt({ message, onClose, onCheckout }: { message: string; 
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-[76px] rounded-2xl" />
           ))}
-        </div>
-      )}
-      {checkout.error && (
-        <div className="mt-3">
-          <ErrorText>{checkout.error.message}</ErrorText>
         </div>
       )}
       <button
@@ -125,47 +115,28 @@ export function PackPrompt({ message, onClose, onCheckout }: { message: string; 
   );
 }
 
-/** Waits for the pack payment, then hands back so the CV gets made. */
-export function PackWaiting({ payment, onPaid, onCancel }: { payment: { id: string; url: string }; onPaid: () => void; onCancel: () => void }) {
-  const status = usePayment(payment.id);
-  const state = status.data?.status ?? "pending";
-  const done = useRef(false);
-  useEffect(() => {
-    if (state === "paid" && !done.current) {
-      done.current = true;
-      haptic.success();
-      onPaid();
-    }
-  }, [state, onPaid]);
-
-  if (state === "failed" || state === "cancelled") {
-    return (
-      <CenteredMessage
-        icon={<X className="size-10 text-danger" />}
-        title={state === "cancelled" ? "Payment cancelled" : "Payment didn't go through"}
-        body="No money was taken. Your CV details are still here."
-      >
-        <Button onClick={onCancel}>Back to my CV</Button>
-      </CenteredMessage>
-    );
-  }
+/** Pays for the pack inside the app, then hands back so the CV gets made. */
+export function PackWaiting({ payment, onPaid, onCancel }: { payment: PackPurchase; onPaid: () => void; onCancel: () => void }) {
   return (
-    <CenteredMessage
-      icon={
-        <IconTile tone="neutral">
-          <Loader2 className="size-5 animate-spin" />
-        </IconTile>
-      }
-      title="Finish paying in SantimPay"
-      body="Complete the payment on the page that opened, then come back. We'll make your CV as soon as it's confirmed."
-    >
-      <div className="flex flex-col gap-2">
-        <Button onClick={() => openCheckout(payment.url)}>Open payment page again</Button>
-        <Button variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
-    </CenteredMessage>
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6 py-8 animate-fade-up">
+      <PackPay purchase={payment} onPaid={onPaid} onCancel={onCancel} />
+    </main>
+  );
+}
+
+/** The pay step for a CV pack, without a frame (modals and pages put it in their own). */
+export function PackPay({ purchase, onPaid, onCancel }: { purchase: PackPurchase; onPaid: () => void; onCancel: () => void }) {
+  const pricing = usePricing();
+  const pack = pricing.data?.packs.find((p) => p.id === purchase.pack);
+  if (!pack) return <Skeleton className="h-72 rounded-2xl" />;
+  return (
+    <PayWithChapa
+      purchase={{ kind: "pack", pack: purchase.pack, cvId: purchase.cvId }}
+      amount={pack.price}
+      label={`${CV_PACK_CONTENTS[purchase.pack].name} CV pack`}
+      onPaid={onPaid}
+      onCancel={onCancel}
+    />
   );
 }
 

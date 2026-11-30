@@ -17,26 +17,25 @@ import {
   type CvPackId,
   type MeDto,
   type PaidPlan,
+  type PaymentDto,
   type PricingDto,
 } from "@ethio/shared";
 import { ScreenSkeleton } from "@/components/skeletons";
-import { useBackButton, useCheckout, usePayment, usePricing, useRefreshMe } from "@/components/miniapp/hooks";
+import { useBackButton, usePricing, useRefreshMe } from "@/components/miniapp/hooks";
+import { PayWithChapa, type Purchase } from "@/components/PayWithChapa";
 import { PackCards } from "@/components/cv/PackCards";
-import { usePackCheckout } from "@/components/cv/hooks";
 import { useSession } from "@/components/miniapp/session";
 import { Badge, Button, Card, CenteredMessage, ErrorText, IconTile, PageHeader, Screen, Spinner } from "@/components/ui";
 import { formatBirr, formatDate, PERIOD_SHORT, PLAN_TAGLINE, planFeatures, savingVsMonthly } from "@/lib/plans";
-import { openCheckout } from "@/components/paywall";
 import { haptic } from "@/lib/telegram";
 
 export default function PlansPage() {
   const router = useRouter();
   const { me } = useSession();
   const pricing = usePricing();
-  const checkout = useCheckout();
   const [period, setPeriod] = useState<(typeof SOLD_PERIODS)[number]>("month");
-  const packCheckout = usePackCheckout();
-  const [pending, setPending] = useState<{ id: string; url: string; plan: PaidPlan | CvPackId } | null>(null);
+  // What they're paying for (the pay step replaces the page until it's done).
+  const [pending, setPending] = useState<Purchase | null>(null);
 
   useBackButton(() => (pending ? setPending(null) : router.push("/app")));
 
@@ -51,7 +50,7 @@ export default function PlansPage() {
     return () => clearTimeout(t);
   }, [loaded]);
 
-  if (pending) return <Waiting payment={pending} onDone={() => setPending(null)} />;
+  if (pending && pricing.data) return <Paying purchase={pending} pricing={pricing.data} onDone={() => setPending(null)} />;
 
   if (pricing.isPending) {
     return (
@@ -68,21 +67,12 @@ export default function PlansPage() {
 
   const buy = (plan: PaidPlan) => {
     haptic.select();
-    checkout.mutate(
-      { plan, period },
-      {
-        onSuccess: (res) => {
-          setPending({ id: res.paymentId, url: res.url, plan });
-          openCheckout(res.url);
-        },
-        onError: () => haptic.error(),
-      },
-    );
+    setPending({ kind: "plan", plan, period });
   };
 
   return (
     <Screen className="animate-fade-up">
-      <PageHeader title="Plans" subtitle="Instant job alerts on every plan. Pay with Telebirr, CBE Birr, M-Pesa or your bank." />
+      <PageHeader title="Plans" subtitle="Instant job alerts on every plan. Pay with telebirr, CBE Birr or M-Pesa, right here." />
 
       {me.beta && me.plan === "free" && (
         <Card className="mt-4 border-accent-border bg-accent-soft/60">
@@ -102,50 +92,31 @@ export default function PlansPage() {
             period={period}
             me={me}
             pricing={pricing.data}
-            busy={checkout.isPending && checkout.variables?.plan === plan}
-            disabled={checkout.isPending}
+            busy={false}
+            disabled={false}
             onBuy={buy}
           />
         ))}
       </div>
 
-      {checkout.error && (
-        <div className="mt-3 px-1">
-          <ErrorText>{checkout.error.message}</ErrorText>
-        </div>
-      )}
 
       <section id="packs" className="mt-8 scroll-mt-4">
         <h2 className="px-1 text-[18px] font-bold tracking-tight">CV packs</h2>
         <p className="mb-4 mt-0.5 px-1 text-[13px] text-hint">Need more CVs? Buy credits once, use them whenever. Works with any plan, or none.</p>
         <PackCards
           packs={pricing.data.packs}
-          busyId={packCheckout.isPending ? packCheckout.variables?.pack : null}
-          disabled={packCheckout.isPending || checkout.isPending}
+          busyId={null}
+          disabled={false}
           onBuy={(pack) => {
             haptic.select();
-            packCheckout.mutate(
-              { pack },
-              {
-                onSuccess: (res) => {
-                  setPending({ id: res.paymentId, url: res.url, plan: pack });
-                  openCheckout(res.url);
-                },
-                onError: () => haptic.error(),
-              },
-            );
+            setPending({ kind: "pack", pack });
           }}
         />
-        {packCheckout.error && (
-          <div className="mt-3 px-1">
-            <ErrorText>{packCheckout.error.message}</ErrorText>
-          </div>
-        )}
       </section>
 
       <p className="mt-6 flex items-center justify-center gap-1.5 px-6 text-center text-xs text-hint">
         <ShieldCheck className="size-3.5 shrink-0" />
-        Secure payment by SantimPay. One-time payment, no auto-renewal.
+        Secure payment by Chapa, right here in the app. One-time payment, no auto-renewal.
       </p>
     </Screen>
   );
@@ -282,27 +253,37 @@ function PlanCard({
   );
 }
 
-/** Shown after the checkout opens: polls until SantimPay confirms (or the user gives up). */
-function Waiting({ payment, onDone }: { payment: { id: string; url: string; plan: PaidPlan | CvPackId }; onDone: () => void }) {
+/** Paying for a plan or a CV pack inside the app; then what they got. */
+function Paying({ purchase, pricing, onDone }: { purchase: Purchase; pricing: PricingDto; onDone: () => void }) {
   const router = useRouter();
-  const status = usePayment(payment.id);
   const refresh = useRefreshMe();
   const queryClient = useQueryClient();
-  const state = status.data?.status ?? "pending";
+  const [paid, setPaid] = useState<PaymentDto | null>(null);
 
-  useEffect(() => {
-    if (state === "paid") {
-      haptic.success();
-      // New plan or credits: refresh everything (CVs it unlocked, the feed, limits).
-      refresh.mutate(undefined, { onSettled: () => void queryClient.invalidateQueries() });
-    } else if (state === "failed" || state === "cancelled") {
-      haptic.error();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
+  if (!paid) {
+    const amount = purchase.kind === "plan" ? pricing.prices[purchase.plan][purchase.period] : pricing.packs.find((p) => p.id === purchase.pack)?.price ?? 0;
+    const label = purchase.kind === "plan" ? `${PLAN_NAME[purchase.plan]} · ${PERIOD_LABEL[purchase.period]}` : `${CV_PACK_CONTENTS[purchase.pack].name} CV pack`;
+    return (
+      <Screen className="animate-fade-up">
+        <div className="mx-auto max-w-sm pt-4">
+          <PayWithChapa
+            purchase={purchase}
+            amount={amount}
+            label={label}
+            onCancel={onDone}
+            onPaid={(p) => {
+              setPaid(p);
+              // New plan or credits: refresh everything (CVs it unlocked, the feed, limits).
+              refresh.mutate(undefined, { onSettled: () => void queryClient.invalidateQueries() });
+            }}
+          />
+        </div>
+      </Screen>
+    );
+  }
 
-  if (state === "paid" && payment.plan.startsWith("cv_pack")) {
-    const pack = CV_PACK_CONTENTS[payment.plan as CvPackId];
+  if (purchase.kind === "pack") {
+    const pack = CV_PACK_CONTENTS[purchase.pack];
     return (
       <CenteredMessage
         icon={
@@ -318,58 +299,21 @@ function Waiting({ payment, onDone }: { payment: { id: string; url: string; plan
     );
   }
 
-  if (state === "paid") {
-    return (
-      <CenteredMessage
-        icon={
-          <IconTile>
-            <CheckCircle2 className="size-5" />
-          </IconTile>
-        }
-        title={`You're on ${PLAN_NAME[payment.plan as PaidPlan]}`}
-        body={
-          status.data?.periodEnd
-            ? `Active until ${formatDate(status.data.periodEnd)}. Matching NGO, international and overseas jobs are on their way.`
-            : "Matching NGO, international and overseas jobs are on their way."
-        }
-      >
-        <Button onClick={() => router.push("/app/jobs")}>Back to jobs</Button>
-      </CenteredMessage>
-    );
-  }
-
-  if (state === "failed" || state === "cancelled") {
-    return (
-      <CenteredMessage
-        icon={<XCircle className="size-10 text-danger" />}
-        title={state === "cancelled" ? "Payment cancelled" : "Payment didn't go through"}
-        body="No money was taken. You can try again whenever you're ready."
-      >
-        <Button onClick={onDone}>Back to plans</Button>
-      </CenteredMessage>
-    );
-  }
-
   return (
     <CenteredMessage
       icon={
-        <IconTile tone="neutral">
-          <Clock className="size-5" />
+        <IconTile>
+          <CheckCircle2 className="size-5" />
         </IconTile>
       }
-      title="Finish paying in SantimPay"
-      body="Complete the payment on the page that opened, then come back here. We'll switch your plan on as soon as it's confirmed."
+      title={`You're on ${PLAN_NAME[purchase.plan]}`}
+      body={
+        paid.periodEnd
+          ? `Active until ${formatDate(paid.periodEnd)}. Matching NGO, international and overseas jobs are on their way.`
+          : "Matching NGO, international and overseas jobs are on their way."
+      }
     >
-      <div className="flex flex-col gap-2">
-        <div className="mb-2 flex items-center justify-center gap-2 text-sm text-hint">
-          <Spinner />
-          Waiting for confirmation…
-        </div>
-        <Button onClick={() => openCheckout(payment.url)}>Open payment page again</Button>
-        <Button variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-      </div>
+      <Button onClick={() => router.push("/app/jobs")}>Back to jobs</Button>
     </CenteredMessage>
   );
 }

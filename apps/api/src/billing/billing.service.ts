@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -13,7 +14,6 @@ import {
 import type { Payment, User } from "@ethio/db";
 import {
   DEFAULT_PLAN_LIMITS,
-  PERIOD_LABEL,
   PLAN_NAME,
   PLAN_RANK,
   CV_PRODUCTS,
@@ -22,6 +22,9 @@ import {
   resolvePrices,
   type CheckoutRequest,
   type CheckoutResponse,
+  type PackCheckoutRequest,
+  type PayMethodDto,
+  type PayWith,
   type PaymentDto,
   type PricingDto,
   CV_PACKS,
@@ -35,21 +38,24 @@ import { CvService } from "../cv/cv.service";
 import { ENV, type Env } from "../config/config.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { SettingsService } from "../settings/settings.service";
-import { amountMatches, nextPlanPeriod } from "./billing.rules";
-import { classifyStatus, SantimPayClient, SantimPayError } from "./santimpay.client";
+import { amountCovers, chapaSignatureValid, chapaState, failureMessage, merchantReference, nextPlanPeriod, normalizePhone, toCents } from "./billing.rules";
+import { ChapaClient, ChapaError, type ChapaPayment } from "./chapa.client";
 
-/** Don't ask SantimPay about the same payment more often than this (return-page polling). */
-const VERIFY_GAP_MS = 4_000;
-/** A checkout never completed after this long is closed as failed. */
-const ABANDON_AFTER_MS = 6 * 60 * 60_000;
-/** Pending payments are re-checked this often, in case SantimPay's callback never arrives (docs FAQ Q6). */
+/** Don't ask Chapa about the same payment more often than this (the Mini App polls every few seconds). */
+const VERIFY_GAP_MS = 3_000;
+/** Chapa's prompts expire within minutes; a charge still pending after this is closed as failed. */
+const ABANDON_AFTER_MS = 30 * 60_000;
+/** Pending payments are re-checked this often, in case Chapa's webhook never arrives. */
 const RECONCILE_EVERY_MS = 2 * 60_000;
+/** Chapa's list of wallets and banks is cached this long. */
+const METHODS_TTL_MS = 10 * 60_000;
 
 @Injectable()
 export class BillingService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BillingService.name);
-  private readonly client: SantimPayClient | null;
+  private readonly chapa: ChapaClient | null;
   private readonly lastVerify = new Map<string, number>();
+  private methodsCache: { at: number; list: PayMethodDto[] } | null = null;
   private reconcileTimer: NodeJS.Timeout | null = null;
   private reconciling = false;
 
@@ -60,21 +66,14 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     private readonly bot: BotService,
     private readonly cvs: CvService,
   ) {
-    this.client =
-      env.SANTIMPAY_MERCHANT_ID && env.SANTIMPAY_PRIVATE_KEY
-        ? new SantimPayClient({
-            merchantId: env.SANTIMPAY_MERCHANT_ID,
-            privateKey: env.SANTIMPAY_PRIVATE_KEY,
-            baseUrl: env.SANTIMPAY_BASE_URL,
-            publicKey: env.SANTIMPAY_PUBLIC_KEY,
-          })
-        : null;
-    if (!this.client) this.logger.warn("SantimPay not configured (SANTIMPAY_MERCHANT_ID / SANTIMPAY_PRIVATE_KEY): checkout disabled");
+    this.chapa = env.CHAPA_SECRET_KEY ? new ChapaClient(env.CHAPA_SECRET_KEY, env.CHAPA_BASE_URL) : null;
+    if (!this.chapa) this.logger.warn("Chapa not configured (CHAPA_SECRET_KEY): payments disabled");
+    else if (this.chapa.testMode) this.logger.warn("Chapa is in TEST mode: no real money moves");
   }
 
-  // Production only: local dev shares the database, and activating a payment messages the user.
+  // Production only: activating a payment messages the user, and a local API must not act on the live database's payments.
   onModuleInit() {
-    if (!this.client || this.env.NODE_ENV !== "production") return;
+    if (!this.chapa || this.env.NODE_ENV !== "production") return;
     this.reconcileTimer = setInterval(() => void this.reconcile(), RECONCILE_EVERY_MS);
     this.reconcileTimer.unref();
   }
@@ -83,7 +82,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     if (this.reconcileTimer) clearInterval(this.reconcileTimer);
   }
 
-  /** Re-checks pending payments with SantimPay; verify() also closes ones abandoned for ABANDON_AFTER_MS. */
+  /** Re-checks pending payments with Chapa; verify() also closes ones abandoned for ABANDON_AFTER_MS. */
   async reconcile(): Promise<void> {
     if (this.reconciling) return;
     this.reconciling = true;
@@ -110,61 +109,109 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     return { currency: "ETB", prices: resolvePrices(settings), limits, packs: cvPacks(settings) };
   }
 
+  /** Wallets and banks people can pay with, straight from Chapa (cached). Telebirr, CBE Birr, M-Pesa first, then Chapa's order. */
+  async methods(): Promise<PayMethodDto[]> {
+    if (!this.chapa) return [];
+    if (this.methodsCache && Date.now() - this.methodsCache.at < METHODS_TTL_MS) return this.methodsCache.list;
+    try {
+      const order = ["telebirr", "cbebirr", "mpesa"];
+      const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+      const list = (await this.chapa.methods())
+        .map((m) => ({ id: m.slug, name: m.name, logo: m.logo, minAmount: Math.ceil(m.minCents / 100) }))
+        .sort((a, b) => rank(a.id) - rank(b.id));
+      this.methodsCache = { at: Date.now(), list };
+      return list;
+    } catch (err) {
+      this.logger.error(`Chapa methods failed: ${String(err)}`);
+      if (this.methodsCache) return this.methodsCache.list;
+      throw new BadGatewayException("Couldn't load payment options. Please try again.");
+    }
+  }
+
   async checkout(user: User, req: CheckoutRequest): Promise<CheckoutResponse> {
-    if (!this.client) throw new ServiceUnavailableException("Payments are not available right now");
+    if (!this.chapa) throw new ServiceUnavailableException("Payments are not available right now");
     const now = new Date();
     const active = user.planExpiresAt !== null && user.planExpiresAt > now && (user.plan === "pro" || user.plan === "career");
     if (active && PLAN_RANK[user.plan as "pro" | "career"] > PLAN_RANK[req.plan]) {
       throw new ConflictException(`You already have ${PLAN_NAME[user.plan as "career"]} until ${user.planExpiresAt!.toISOString().slice(0, 10)}`);
     }
-
+    const pay = await this.payWith(req);
     const amount = resolvePrices(await this.settings.get())[req.plan][req.period];
-    const payment = await this.prisma.payment.create({ data: { userId: user.id, plan: req.plan, period: req.period, amount } });
-    return this.startCheckout(payment, `Gursha Jobs ${PLAN_NAME[req.plan]} (${PERIOD_LABEL[req.period]})`);
+    const payment = await this.prisma.payment.create({
+      data: { userId: user.id, plan: req.plan, period: req.period, amount, provider: "chapa", paymentVia: pay.method },
+    });
+    return this.startCharge(user, payment, pay.phone);
   }
 
   /** Buy a CV pack. With cvId, one of its credits unlocks that (locked) CV once paid. */
-  async checkoutPack(user: User, req: { pack: CvPackId; cvId?: string }): Promise<CheckoutResponse> {
-    if (!this.client) throw new ServiceUnavailableException("Payments are not available right now");
+  async checkoutPack(user: User, req: PackCheckoutRequest): Promise<CheckoutResponse> {
+    if (!this.chapa) throw new ServiceUnavailableException("Payments are not available right now");
     if (req.cvId) {
       const cv = await this.prisma.cvDocument.findUnique({ where: { id: req.cvId } });
       if (!cv || cv.deletedAt || cv.userId !== user.id) throw new NotFoundException("CV not found");
     }
+    const pay = await this.payWith(req);
     const amount = resolveCvPackPrices(await this.settings.get())[req.pack];
     const payment = await this.prisma.payment.create({
-      data: { userId: user.id, plan: req.pack, period: "one_time", amount, cvDocumentId: req.cvId ?? null },
+      data: { userId: user.id, plan: req.pack, period: "one_time", amount, cvDocumentId: req.cvId ?? null, provider: "chapa", paymentVia: pay.method },
     });
-    return this.startCheckout(payment, `Gursha Jobs ${CV_PACK_CONTENTS[req.pack].name} CV pack`);
+    return this.startCharge(user, payment, pay.phone);
   }
 
-  private async startCheckout(payment: Payment, reason: string): Promise<CheckoutResponse> {
-    const back = (result: string) => {
-      const url = new URL("/billing/return", this.env.WEB_APP_URL);
-      url.searchParams.set("payment", payment.id);
-      url.searchParams.set("result", result);
-      return url.toString();
-    };
+  /** Checks the wallet (one Chapa offers) and the phone number before anything is created. */
+  private async payWith(req: PayWith): Promise<{ method: string; phone: string }> {
+    const phone = normalizePhone(req.phone);
+    if (!phone) throw new BadRequestException("Enter the phone number registered with your wallet, like 0912345678.");
+    const methods = await this.methods();
+    const method = methods.find((m) => m.id === req.method);
+    if (!method) throw new BadRequestException("That payment option isn't available. Please pick another.");
+    if (method.id === "mpesa" && !phone.startsWith("07")) throw new BadRequestException("M-Pesa numbers start with 07.");
+    return { method: method.id, phone };
+  }
+
+  /** Asks Chapa to send the payment prompt to their phone. The Mini App then polls getPayment until it's settled. */
+  private async startCharge(user: User, payment: Payment, phone: string): Promise<CheckoutResponse> {
     try {
-      const url = await this.client!.initiatePayment({
-        id: payment.id,
-        amount: payment.amount,
-        reason,
-        successRedirectUrl: back("success"),
-        failureRedirectUrl: back("failure"),
-        cancelRedirectUrl: back("cancel"),
-        notifyUrl: new URL("/billing/santimpay/notify", this.env.PUBLIC_API_URL).toString(),
+      const charge = await this.chapa!.charge({
+        method: payment.paymentVia!,
+        amountCents: toCents(payment.amount),
+        phone,
+        reference: merchantReference(payment.id),
+        idempotencyKey: payment.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        callbackUrl: new URL("/billing/chapa/webhook", this.env.PUBLIC_API_URL).toString(),
       });
-      this.logger.log(`checkout ${payment.id} user=${payment.userId} ${payment.plan}/${payment.period} ${payment.amount} ETB`);
-      return { paymentId: payment.id, url };
+      await this.prisma.payment.update({ where: { id: payment.id }, data: { providerTxnId: charge.chapaReference } });
+      this.logger.log(`charge ${payment.id} user=${payment.userId} ${payment.plan}/${payment.period} ${payment.amount} ETB via ${payment.paymentVia} (${charge.authType})`);
+      return { paymentId: payment.id, auth: charge.authType === "OTP" ? "otp" : "ussd" };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = err instanceof ChapaError ? `${err.message} [${err.code ?? err.status}${err.requestId ? ` ${err.requestId}` : ""}]` : String(err);
       await this.prisma.payment.update({ where: { id: payment.id }, data: { status: "failed", error: message.slice(0, 500) } });
-      this.logger.error(`checkout failed ${payment.id}: ${message}`);
-      throw new BadGatewayException("Couldn't start the payment. Please try again.");
+      this.logger.error(`charge failed ${payment.id}: ${message}`);
+      // Chapa's 4xx messages are about what was entered (number, amount): show them. Anything else: a plain retry message.
+      if (err instanceof ChapaError && err.status >= 400 && err.status < 500) throw new BadRequestException(err.message);
+      throw new BadGatewayException("Couldn't start the payment. Please try again in a minute.");
     }
   }
 
-  /** The payment as the Mini App sees it; checks with SantimPay while it's still pending. */
+  /** The OTP some wallets send instead of a prompt. Never logged or stored. */
+  async submitOtp(user: User, id: string, otp: string): Promise<PaymentDto> {
+    const payment = await this.prisma.payment.findUnique({ where: { id } });
+    if (!payment) throw new NotFoundException("Payment not found");
+    if (payment.userId !== user.id) throw new ForbiddenException();
+    if (payment.status !== "pending" || !payment.providerTxnId || !this.chapa) return toDto(payment);
+    try {
+      await this.chapa.validate({ reference: payment.providerTxnId, method: payment.paymentVia ?? "", otp });
+    } catch (err) {
+      if (err instanceof ChapaError && err.status >= 400 && err.status < 500) throw new BadRequestException("That code didn't work. Check it and try again.");
+      throw new BadGatewayException("Couldn't check the code. Please try again.");
+    }
+    this.lastVerify.delete(id);
+    return toDto((await this.verify(id)) ?? payment);
+  }
+
+  /** The payment as the Mini App sees it; checks with Chapa while it's still pending. */
   async getPayment(user: User, id: string): Promise<PaymentDto> {
     let payment = await this.prisma.payment.findUnique({ where: { id } });
     if (!payment) throw new NotFoundException("Payment not found");
@@ -174,78 +221,97 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Webhook. The callback only tells us which payment to look at; SantimPay's
-   * status API still decides. A callback whose "signed-token" checks out (SDK
-   * 2.0) skips the per-payment throttle; an unsigned or forged one is logged
-   * and only gets a throttled status check, so it can't change anything or make
-   * us hammer SantimPay. Never throws.
+   * Chapa's webhook. Only a correctly signed one (x-chapa-signature, HMAC-SHA256 of the body with
+   * CHAPA_WEBHOOK_SECRET) is acted on, and even then it only says which payment to look at: Chapa's
+   * verify API decides. Never throws.
    */
-  async handleNotify(headers: Record<string, string | string[] | undefined>, body: unknown): Promise<void> {
-    if (!this.client) return;
-    let signed: Record<string, unknown> | null = null;
-    try {
-      signed = this.client.verifyCallback(headers, body);
-    } catch (err) {
-      this.logger.warn(`notify signature not verified (${err instanceof Error ? err.message : String(err)}): ${JSON.stringify(body ?? null).slice(0, 300)}`);
-    }
-    const b = (signed ?? body ?? {}) as Record<string, unknown>;
-    const id = typeof b.thirdPartyId === "string" ? b.thirdPartyId : typeof b.id === "string" ? b.id : null;
-    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
-      this.logger.warn(`notify without a usable id: ${JSON.stringify(b).slice(0, 300)}`);
+  async handleWebhook(rawBody: Buffer | undefined, headers: Record<string, string | string[] | undefined>): Promise<void> {
+    if (!this.chapa) return;
+    const secret = this.env.CHAPA_WEBHOOK_SECRET;
+    if (!secret || !rawBody || !chapaSignatureValid(rawBody, headers["x-chapa-signature"], secret)) {
+      this.logger.warn(`Chapa webhook ignored: ${secret ? "bad or missing signature" : "CHAPA_WEBHOOK_SECRET not set"}`);
       return;
     }
-    if (signed) this.lastVerify.delete(id); // genuine fresh news from SantimPay: don't throttle it
-    await this.verify(id).catch((err: unknown) => this.logger.error(`notify verify ${id} failed: ${String(err)}`));
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (body.webhook_type !== undefined && body.webhook_type !== "payment") return;
+    const chapaRef = typeof body.chapa_reference === "string" ? body.chapa_reference : null;
+    const ours = typeof body.merchant_reference === "string" ? body.merchant_reference : null;
+    if (!chapaRef) return;
+    const payment = await this.prisma.payment.findFirst({ where: { provider: "chapa", providerTxnId: chapaRef } });
+    if (!payment || (ours && merchantReference(payment.id) !== ours)) {
+      this.logger.warn(`Chapa webhook for an unknown payment: ${chapaRef}`);
+      return;
+    }
+    this.lastVerify.delete(payment.id);
+    await this.verify(payment.id).catch((err: unknown) => this.logger.error(`webhook verify ${payment.id} failed: ${String(err)}`));
   }
 
   /**
-   * Asks SantimPay for the payment's state and applies it. Idempotent: the
-   * pending → paid switch is a conditional update, so concurrent notify/poll
-   * calls activate a plan exactly once. Returns the updated row.
+   * Asks Chapa for the payment's state and applies it. Idempotent: the pending → paid switch is a
+   * conditional update, so concurrent webhook/poll calls activate a plan exactly once. Returns the row.
    */
   async verify(id: string): Promise<Payment | null> {
-    if (!this.client) return null;
+    if (!this.chapa) return null;
     const last = this.lastVerify.get(id) ?? 0;
     if (Date.now() - last < VERIFY_GAP_MS) return null;
     this.lastVerify.set(id, Date.now());
 
     const payment = await this.prisma.payment.findUnique({ where: { id } });
     if (!payment || payment.status !== "pending") return payment;
-
-    let state: ReturnType<typeof classifyStatus>;
-    let remote: Awaited<ReturnType<SantimPayClient["transactionStatus"]>> | null = null;
-    try {
-      remote = await this.client.transactionStatus(id);
-      state = classifyStatus(remote.status);
-    } catch (err) {
-      // "record not found" until the user opens the checkout page: still pending.
-      // Their docs say 400; production answers 500 for it.
-      if (err instanceof SantimPayError && /record not found/i.test(err.message)) state = "pending";
-      else throw err;
-    }
-
-    if (state === "pending") {
+    if (payment.provider !== "chapa" || !payment.providerTxnId) {
+      // Old SantimPay checkouts (and charges that never reached Chapa) can't complete any more.
       if (Date.now() - payment.createdAt.getTime() > ABANDON_AFTER_MS) {
         return this.prisma.payment.update({ where: { id }, data: { status: "failed", error: "abandoned" } });
       }
       return payment;
     }
+
+    const unknown: ChapaPayment = { status: "PENDING", amount: null, currency: null, paymentMethod: null, merchantReference: null, chapaReference: null, reason: null };
+    let remote: ChapaPayment;
+    try {
+      remote = await this.chapa.verify(payment.providerTxnId);
+    } catch (err) {
+      if (err instanceof ChapaError && err.status === 404) remote = unknown;
+      else throw err;
+    }
+    let state = chapaState(remote.status);
+    // USSD: Chapa may only settle the payment once asked to check it (its docs: poll validate after the prompt).
+    if (state === "pending") {
+      const nudged = await this.chapa.validate({ reference: payment.providerTxnId, method: payment.paymentVia ?? "" }).catch(() => null);
+      if (nudged && chapaState(nudged) !== "pending") {
+        remote = await this.chapa.verify(payment.providerTxnId).catch(() => remote);
+        state = chapaState(remote.status);
+      }
+    }
+
+    if (state === "pending") {
+      if (Date.now() - payment.createdAt.getTime() > ABANDON_AFTER_MS) {
+        return this.prisma.payment.update({ where: { id }, data: { status: "failed", error: failureMessage("failed", "expired") } });
+      }
+      return payment;
+    }
     if (state === "failed" || state === "cancelled") {
-      await this.prisma.payment.updateMany({ where: { id, status: "pending" }, data: { status: state, error: remote?.message ?? null } });
+      await this.prisma.payment.updateMany({ where: { id, status: "pending" }, data: { status: state, error: failureMessage(state, remote.reason) } });
+      this.logger.log(`payment ${id} ${state}: ${remote.reason ?? "no reason given"}`);
       return this.prisma.payment.findUnique({ where: { id } });
     }
-    const wrongCurrency = !!remote?.currency && remote.currency.toUpperCase() !== "ETB";
-    if (wrongCurrency || !amountMatches(payment.amount, remote?.amount)) {
-      this.logger.error(`payment ${id}: amount mismatch (expected ${payment.amount} ETB, got ${String(remote?.amount)} ${remote?.currency ?? ""})`);
+    const wrongCurrency = !!remote.currency && remote.currency.toUpperCase() !== "ETB";
+    if (wrongCurrency || !amountCovers(payment.amount, remote.amount)) {
+      this.logger.error(`payment ${id}: amount mismatch (expected ${payment.amount} ETB, got ${String(remote.amount)} cents ${remote.currency ?? ""})`);
       await this.prisma.payment.updateMany({ where: { id, status: "pending" }, data: { status: "failed", error: "amount_mismatch" } });
       return this.prisma.payment.findUnique({ where: { id } });
     }
-    return this.activate(payment, remote);
+    return this.activate(payment);
   }
 
-  private async activate(payment: Payment, remote: { santimPayTxnId?: string; paymentMethod?: string } | null): Promise<Payment> {
-    if ((CV_PACKS as readonly string[]).includes(payment.plan)) return this.activatePack(payment, remote);
-    if ((CV_PRODUCTS as readonly string[]).includes(payment.plan)) return this.activateCv(payment, remote);
+  private async activate(payment: Payment): Promise<Payment> {
+    if ((CV_PACKS as readonly string[]).includes(payment.plan)) return this.activatePack(payment);
+    if ((CV_PRODUCTS as readonly string[]).includes(payment.plan)) return this.activateCv(payment);
     const now = new Date();
     const result = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: "pending" }, data: { status: "paid", paidAt: now } });
@@ -257,12 +323,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       await tx.userPreferences.updateMany({ where: { userId: user.id }, data: { updatedAt: now } });
       const updated = await tx.payment.update({
         where: { id: payment.id },
-        data: {
-          periodStart: start,
-          periodEnd: end,
-          providerTxnId: remote?.santimPayTxnId ?? null,
-          paymentVia: remote?.paymentMethod ?? null,
-        },
+        data: { periodStart: start, periodEnd: end },
       });
       return { user, updated, end };
     });
@@ -283,7 +344,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** A paid CV pack: credits are added; if bought for a locked CV, one credit unlocks it and the clean PDF is sent. */
-  private async activatePack(payment: Payment, remote: { santimPayTxnId?: string; paymentMethod?: string } | null): Promise<Payment> {
+  private async activatePack(payment: Payment): Promise<Payment> {
     const now = new Date();
     const pack = CV_PACK_CONTENTS[payment.plan as CvPackId];
     const result = await this.prisma.$transaction(async (tx) => {
@@ -300,10 +361,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
           unlockedCv = cv.id;
         }
       }
-      const updated = await tx.payment.update({
-        where: { id: payment.id },
-        data: { providerTxnId: remote?.santimPayTxnId ?? null, paymentVia: remote?.paymentMethod ?? null },
-      });
+      const updated = await tx.payment.findUniqueOrThrow({ where: { id: payment.id } });
       return { updated, unlockedCv };
     });
     if (!result) return (await this.prisma.payment.findUnique({ where: { id: payment.id } }))!;
@@ -321,7 +379,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** (Old single-CV payments.) A paid CV unlock: the CV loses its watermark and the clean PDF goes to the person's chat. */
-  private async activateCv(payment: Payment, remote: { santimPayTxnId?: string; paymentMethod?: string } | null): Promise<Payment> {
+  private async activateCv(payment: Payment): Promise<Payment> {
     const now = new Date();
     const updated = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: "pending" }, data: { status: "paid", paidAt: now } });
@@ -332,10 +390,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
           data: { charge: "purchase", lockedProduct: null, unlockedAt: now },
         });
       }
-      return tx.payment.update({
-        where: { id: payment.id },
-        data: { providerTxnId: remote?.santimPayTxnId ?? null, paymentVia: remote?.paymentMethod ?? null },
-      });
+      return tx.payment.findUniqueOrThrow({ where: { id: payment.id } });
     });
     if (!updated) return (await this.prisma.payment.findUnique({ where: { id: payment.id } }))!;
     this.logger.log(`payment ${payment.id} paid: user=${payment.userId} unlocked CV ${payment.cvDocumentId}`);
@@ -355,5 +410,7 @@ function toDto(p: Payment): PaymentDto {
     amount: p.amount,
     status: p.status as PaymentDto["status"],
     periodEnd: p.periodEnd?.toISOString() ?? null,
+    // Only our own wording (failureMessage) reaches people; Chapa's codes and request ids stay in the row.
+    error: p.status === "failed" || p.status === "cancelled" ? (p.error && /^(The|There|That)\b/.test(p.error) ? p.error : "The payment didn't go through.") : null,
   };
 }

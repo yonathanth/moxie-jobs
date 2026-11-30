@@ -43,19 +43,11 @@ export const envSchema = z
     /** Telegram user ids with admin rights. */
     ADMIN_TELEGRAM_IDS: list,
 
-    /** SantimPay hosted checkout. Unset = billing endpoints answer 503. */
-    SANTIMPAY_MERCHANT_ID: z.string().trim().min(1).optional(),
-    /** EC private key (PEM). In .env, put it on one line with literal \n between lines. */
-    SANTIMPAY_PRIVATE_KEY: z
-      .string()
-      .optional()
-      .transform((v) => (v ? v.replace(/\\n/g, "\n").trim() : undefined)),
-    SANTIMPAY_BASE_URL: z.url().default("https://services.santimpay.com/api/v1/gateway"),
-    /** Overrides SantimPay's callback-signing public key (PEM, built in from SDK 2.0). Same \n rule as above. */
-    SANTIMPAY_PUBLIC_KEY: z
-      .string()
-      .optional()
-      .transform((v) => (v ? v.replace(/\\n/g, "\n").trim() : undefined)),
+    /** Chapa (v2, direct charge inside the Mini App). The PRIVATE key: CHAPA_TEST_… or CHAPA_LIVE_…. Unset = payments answer 503. */
+    CHAPA_SECRET_KEY: z.string().trim().min(10).optional(),
+    /** The secret of the "Chapa Signature" webhook in Chapa's dashboard. Unset = webhooks are ignored (the app still polls). */
+    CHAPA_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
+    CHAPA_BASE_URL: z.url().default("https://api.chapa.global/v2"),
 
     /** GoMoxie CV engine (partner API). Unset = CV features answer 503. */
     GOMOXIE_API_URL: z.url().optional(),

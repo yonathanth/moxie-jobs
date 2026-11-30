@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { CvGenerateRequest, CvSummaryDto, JobCardDto } from "@ethio/shared";
 import { ContactForm } from "./ContactForm";
-import { MIN_SOURCE_CHARS, MinLengthHint, PackPrompt, Working, openCheckout, useWorkingHold } from "./flow";
+import { MIN_SOURCE_CHARS, MinLengthHint, PackPrompt, Working, useWorkingHold, type PackPurchase } from "./flow";
 import { useGenerateCv, useImportCv } from "./hooks";
 import { FlowModal, OptionCard, PayingStep, StepTitle } from "./NewCvModal";
 import { useBackButton } from "../miniapp/hooks";
@@ -60,7 +60,7 @@ export function TailorCvModal({
   const [phase, setPhase] = useState<"base" | "tailor">("tailor");
   const [mismatch, setMismatch] = useState<Mismatch | null>(null);
   const [blocked, setBlocked] = useState<{ req: CvGenerateRequest; thenTailor: boolean; message: string } | null>(null);
-  const [payment, setPayment] = useState<{ id: string; url: string } | null>(null);
+  const [payment, setPayment] = useState<PackPurchase | null>(null);
   const hold = useWorkingHold();
   const busy = generate.isPending || importCv.isPending || hold.active;
   useBackButton(busy ? null : onClose);
@@ -326,7 +326,6 @@ export function TailorCvModal({
           onCheckout={(p) => {
             setPayment(p);
             setStep("paying");
-            openCheckout(p.url);
           }}
         />
       )}

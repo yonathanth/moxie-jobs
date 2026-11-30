@@ -12,6 +12,7 @@ import type {
   ReviewPage,
   CheckoutRequest,
   CheckoutResponse,
+  PayMethodDto,
   CvContent,
   CvDetailDto,
   CvGenerateRequest,
@@ -139,6 +140,9 @@ export const api = {
       request<{ tips: CvReviewTip[] }>(`/cv/${id}/review`, { method: "POST", token, body: JSON.stringify({ content }) }),
   },
   payment: (token: string, id: string) => request<PaymentDto>(`/billing/payments/${id}`, { token }),
+  payMethods: (token: string) => request<PayMethodDto[]>("/billing/methods", { token }),
+  paymentOtp: (token: string, id: string, otp: string) =>
+    request<PaymentDto>(`/billing/payments/${id}/otp`, { method: "POST", token, body: JSON.stringify({ otp }) }),
 };
 
 /** Feed query → URL params (same names the API validates). */

@@ -274,7 +274,7 @@ model Job {
   @@index([companyKey, deadline])
 }
 
-/// A plan purchase. `id` is our transaction id sent to SantimPay (comes back as thirdPartyId).
+/// A plan or CV pack purchase. Chapa direct charge: `providerTxnId` = Chapa's reference, `paymentVia` = the method slug (telebirr, cbebirr…), merchant_reference = "gj" + 18 hex of `id`. Old rows: provider "santimpay".
 model Payment {
   id            String    @id @default(uuid())
   userId        String

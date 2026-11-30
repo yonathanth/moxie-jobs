@@ -13,7 +13,7 @@ import { useBackButton, useJob, usePayment, usePricing } from "@/components/mini
 import { useSession } from "@/components/miniapp/session";
 import { usePaywall } from "@/components/paywall";
 import { Button, Card, CenteredMessage, ErrorText, IconTile, PageHeader, Screen, Sheet, Skeleton, StickyFooter, type IconTone } from "@/components/ui";
-import { MIN_SOURCE_CHARS, MinLengthHint, openCheckout, PackPrompt, PackWaiting, Working, useWorkingHold, type Mode } from "@/components/cv/flow";
+import { MIN_SOURCE_CHARS, MinLengthHint, PackPrompt, PackWaiting, Working, useWorkingHold, type Mode, type PackPurchase } from "@/components/cv/flow";
 import { MoxieLoader } from "@/components/moxie";
 import { ApiError } from "@/lib/api";
 import { formatBirr } from "@/lib/plans";
@@ -46,7 +46,7 @@ function NewCv() {
   const [phase, setPhase] = useState<"base" | "tailor" | null>(null);
   // Out of free/included CVs: the request waits here while they buy a pack, then runs again.
   const [blocked, setBlocked] = useState<{ req: CvGenerateRequest; thenTailor: boolean; message: string } | null>(null);
-  const [payment, setPayment] = useState<{ id: string; url: string } | null>(null);
+  const [payment, setPayment] = useState<PackPurchase | null>(null);
   const hold = useWorkingHold();
   useBackButton(() => router.back());
 
@@ -143,7 +143,6 @@ function NewCv() {
       onClose={() => setBlocked(null)}
       onCheckout={(p) => {
         setPayment(p);
-        openCheckout(p.url);
       }}
     />
   );

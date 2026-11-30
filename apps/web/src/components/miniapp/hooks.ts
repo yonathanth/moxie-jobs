@@ -78,14 +78,14 @@ export function useCheckout() {
   return useMutation({ mutationFn: (req: CheckoutRequest) => api.checkout(token, req) });
 }
 
-/** Polls a payment while it is pending (the API confirms it with SantimPay on each poll). */
+/** Polls a payment while it is pending (the API checks it with Chapa on each poll). */
 export function usePayment(id: string | null) {
   const { token } = useSession();
   return useQuery({
     queryKey: ["payment", id],
     queryFn: () => api.payment(token, id!),
     enabled: id !== null,
-    refetchInterval: (q) => (q.state.data?.status === "pending" || !q.state.data ? 4_000 : false),
+    refetchInterval: (q) => (q.state.data?.status === "pending" || !q.state.data ? 3_000 : false),
     refetchOnWindowFocus: true,
   });
 }
@@ -139,4 +139,20 @@ export function useToggleSaved() {
 export function useResolveTerm() {
   const { token } = useSession();
   return useMutation({ mutationFn: (req: ResolveTermRequest) => api.resolveTerm(token, req) });
+}
+
+/** Wallets and banks people can pay with (from Chapa), for the payment step. */
+export function usePayMethods() {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["pay-methods"], queryFn: () => api.payMethods(token), staleTime: 10 * 60_000 });
+}
+
+/** The code some wallets send instead of a prompt on the phone. */
+export function usePaymentOtp(id: string | null) {
+  const { token } = useSession();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (otp: string) => api.paymentOtp(token, id!, otp),
+    onSuccess: (p) => queryClient.setQueryData(["payment", p.id], p),
+  });
 }

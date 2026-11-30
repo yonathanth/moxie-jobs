@@ -8,7 +8,7 @@ import { AppModule } from "./app.module";
 import { ENV, type Env } from "./config/config.module";
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true, rawBody: true }); // rawBody: Chapa's webhook signature covers the exact bytes
   const env = app.get<Env>(ENV);
 
   app.useLogger(app.get(Logger));

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { CvGenerateRequest, CvQuotaDto, CvSummaryDto } from "@ethio/shared";
 import { ContactForm, Field } from "./ContactForm";
-import { MIN_SOURCE_CHARS, MinLengthHint, PackPrompt, Working, openCheckout, useWorkingHold } from "./flow";
+import { MIN_SOURCE_CHARS, MinLengthHint, PackPay, PackPrompt, Working, useWorkingHold, type PackPurchase } from "./flow";
 import { useGenerateCv, useImportCv } from "./hooks";
 import { useBackButton, usePayment } from "../miniapp/hooks";
 import { useSession } from "../miniapp/session";
@@ -60,7 +60,7 @@ export function NewCvModal({
   const [fileName, setFileName] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(cvs[0]?.id ?? null);
   const [blocked, setBlocked] = useState<{ req: CvGenerateRequest; message: string } | null>(null);
-  const [payment, setPayment] = useState<{ id: string; url: string } | null>(null);
+  const [payment, setPayment] = useState<PackPurchase | null>(null);
   const hold = useWorkingHold();
   const busy = generate.isPending || importCv.isPending || hold.active;
   useBackButton(busy ? null : onClose);
@@ -317,7 +317,6 @@ export function NewCvModal({
           onCheckout={(p) => {
             setPayment(p);
             setStep("paying");
-            openCheckout(p.url);
           }}
         />
       )}
@@ -397,34 +396,7 @@ export function OptionCard({ icon: Icon, tone, title, body, onClick }: { icon: L
   );
 }
 
-/** Waiting for a CV pack payment inside the modal; on payment the CV is made straight away. */
-export function PayingStep({ payment, onPaid, onCancel }: { payment: { id: string; url: string }; onPaid: () => void; onCancel: () => void }) {
-  const status = usePayment(payment.id);
-  const state = status.data?.status ?? "pending";
-  const done = useRef(false);
-  useEffect(() => {
-    if (state === "paid" && !done.current) {
-      done.current = true;
-      haptic.success();
-      onPaid();
-    }
-  }, [state, onPaid]);
-  const failed = state === "failed" || state === "cancelled";
-  return (
-    <div className="text-center">
-      <div className="flex justify-center">
-        <IconTile tone="neutral">{failed ? <X className="size-5 text-danger" /> : <PenLine className="size-5" />}</IconTile>
-      </div>
-      <StepTitle
-        title={failed ? (state === "cancelled" ? "Payment cancelled" : "Payment didn't go through") : "Finish paying in SantimPay"}
-        body={failed ? "No money was taken. What you typed is still here." : "Complete the payment on the page that opened, then come back. We make your CV as soon as it's confirmed."}
-      />
-      <div className="flex flex-col gap-2">
-        {!failed && <Button onClick={() => openCheckout(payment.url)}>Open payment page again</Button>}
-        <Button variant={failed ? "primary" : "ghost"} onClick={onCancel}>
-          {failed ? "Back" : "Cancel"}
-        </Button>
-      </div>
-    </div>
-  );
+/** Paying for a CV pack inside the modal; on payment the CV is made straight away. */
+export function PayingStep({ payment, onPaid, onCancel }: { payment: PackPurchase; onPaid: () => void; onCancel: () => void }) {
+  return <PackPay purchase={payment} onPaid={onPaid} onCancel={onCancel} />;
 }
