@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowRight, Briefcase, Check, Clock, ExternalLink, FileText, GraduationCap, Lock, MapPin, User, Wallet } from "lucide-react";
+import { ArrowRight, BellRing, Briefcase, Check, Clock, ExternalLink, FileText, GraduationCap, Lock, MapPin, User, Wallet } from "lucide-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { TailorCvModal } from "@/components/cv/TailorCvModal";
 import { useCvList } from "@/components/cv/hooks";
@@ -14,6 +14,7 @@ import { useBackButton, useJob } from "@/components/miniapp/hooks";
 import { usePaywall } from "@/components/paywall";
 import { Badge, Button, Card, CenteredMessage, Dialog, IconTile, StickyFooter } from "@/components/ui";
 import { useSession } from "@/components/miniapp/session";
+import { useTestAlert } from "@/components/admin/hooks";
 import { formatDate } from "@/lib/plans";
 import { haptic, openExternal } from "@/lib/telegram";
 
@@ -178,6 +179,8 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
         </>
       )}
 
+      <AdminTestAlert jobId={job.id} />
+
       {!job.locked && sourceUrl && (
         <StickyFooter>
           {closed && <p className="text-center text-[13px] text-hint">This job has closed.</p>}
@@ -336,5 +339,47 @@ function HeldPanel({ onUpgrade }: { onUpgrade: () => void }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+/** Admins only: send this job to your own chat the way the bot sends it to a free user (preview) or a paid user (the alert). */
+function AdminTestAlert({ jobId }: { jobId: string }) {
+  const { me } = useSession();
+  const test = useTestAlert();
+  const [sent, setSent] = useState<string | null>(null);
+  if (!me.isAdmin) return null;
+  const run = (as: "free" | "paid") =>
+    test.mutate(
+      { jobId, as },
+      {
+        onSuccess: (r) => {
+          haptic.success();
+          setSent(`Sent to your chat: ${r.sent}.`);
+        },
+        onError: () => {
+          haptic.error();
+          setSent(null);
+        },
+      },
+    );
+  return (
+    <section className="mt-5">
+      <h2 className="mb-2 px-1 text-[15px] font-semibold">Admin: test this alert</h2>
+      <Card>
+        <p className="text-[13px] text-hint">Sends this job to your chat the way the bot sends it.</p>
+        <div className="mt-3 flex gap-2">
+          <Button variant="secondary" className="w-auto flex-1" loading={test.isPending && test.variables?.as === "free"} onClick={() => run("free")}>
+            <Lock className="size-4" />
+            Free preview
+          </Button>
+          <Button variant="secondary" className="w-auto flex-1" loading={test.isPending && test.variables?.as === "paid"} onClick={() => run("paid")}>
+            <BellRing className="size-4" />
+            Paid alert
+          </Button>
+        </div>
+        {test.error && <p className="mt-2 text-[13px] text-danger">{test.error.message}</p>}
+        {sent && !test.error && <p className="mt-2 text-[13px] font-medium text-emerald">{sent}</p>}
+      </Card>
+    </section>
   );
 }
