@@ -368,11 +368,11 @@ function AdminTestAlert({ jobId }: { jobId: string }) {
       <Card>
         <p className="text-[13px] text-hint">Sends this job to your chat the way the bot sends it.</p>
         <div className="mt-3 flex gap-2">
-          <Button variant="secondary" className="w-auto flex-1" loading={test.isPending && test.variables?.as === "free"} onClick={() => run("free")}>
+          <Button variant="secondary" className="w-auto flex-1 whitespace-nowrap px-3 text-[14px]" loading={test.isPending && test.variables?.as === "free"} onClick={() => run("free")}>
             <Lock className="size-4" />
             Free preview
           </Button>
-          <Button variant="secondary" className="w-auto flex-1" loading={test.isPending && test.variables?.as === "paid"} onClick={() => run("paid")}>
+          <Button variant="secondary" className="w-auto flex-1 whitespace-nowrap px-3 text-[14px]" loading={test.isPending && test.variables?.as === "paid"} onClick={() => run("paid")}>
             <BellRing className="size-4" />
             Paid alert
           </Button>

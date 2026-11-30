@@ -197,13 +197,17 @@ function TestAlert() {
           placeholder="Paste a job link (…/j/<id>, …/app/jobs/<id>) or its id"
           className="mt-2 h-11 w-full rounded-xl border border-separator bg-surface px-3 text-[14px] outline-none focus:border-ink"
         />
-        <p className="mt-1.5 text-[12px] text-hint">Sends this job to your chat the way the bot sends it to a free or a paid user.</p>
+        <p className="mt-1.5 text-[12px] text-hint">
+          {jobId.trim() && !job
+            ? "That doesn't look like a job link or id."
+            : "Easier: open any job in the Mini App and use the test buttons at the bottom of its page. Or paste a job id here."}
+        </p>
         <div className="mt-3 flex gap-2">
-          <Button variant="secondary" className="w-auto flex-1" disabled={!job} loading={test.isPending && test.variables?.as === "free"} onClick={() => run("free")}>
+          <Button variant="secondary" className="w-auto flex-1 whitespace-nowrap px-3 text-[14px]" disabled={!job} loading={test.isPending && test.variables?.as === "free"} onClick={() => run("free")}>
             <Lock className="size-4" />
             Free preview
           </Button>
-          <Button variant="secondary" className="w-auto flex-1" disabled={!job} loading={test.isPending && test.variables?.as === "paid"} onClick={() => run("paid")}>
+          <Button variant="secondary" className="w-auto flex-1 whitespace-nowrap px-3 text-[14px]" disabled={!job} loading={test.isPending && test.variables?.as === "paid"} onClick={() => run("paid")}>
             <BellRing className="size-4" />
             Paid alert
           </Button>
