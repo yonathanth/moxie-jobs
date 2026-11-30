@@ -35,7 +35,7 @@ const usersQuerySchema = z.object({
 const broadcastSchema = z
   .object({ kind: z.enum(BROADCAST_KINDS), audience: z.enum(BROADCAST_AUDIENCES), jobId: z.uuid().optional(), test: z.boolean().optional() })
   .strict();
-const testAlertSchema = z.object({ jobId: z.uuid(), as: z.enum(TEST_ALERT_AS) }).strict();
+const testAlertSchema = z.object({ jobId: z.uuid().optional(), as: z.enum(TEST_ALERT_AS) }).strict();
 const audienceSchema = z.object({ audience: z.enum(BROADCAST_AUDIENCES) });
 const grantSchema = z.object({ plan: z.enum(PLANS), days: z.number().int().min(1).max(366).optional() }).strict();
 

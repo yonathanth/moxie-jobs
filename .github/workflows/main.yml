@@ -1,5 +1,4 @@
-            # The web app reads its NEXT_PUBLIC_* values at build time, and CARD_SIGNING_SECRET (job pictures) at runtime.
-            grep -E '^(NEXT_PUBLIC_|CARD_SIGNING_SECRET=)' .env > apps/web/.env.production || truename: Deploy Moxie Jobs
+name: Deploy Moxie Jobs
 
 on:
   push:

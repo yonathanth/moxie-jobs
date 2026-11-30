@@ -502,7 +502,8 @@ export interface BroadcastRequest {
 export const TEST_ALERT_AS = ["free", "paid"] as const;
 export type TestAlertAs = (typeof TEST_ALERT_AS)[number];
 export interface TestAlertRequest {
-  jobId: string;
+  /** Empty = the newest open NGO, UN/AU, embassy, international company or abroad job. */
+  jobId?: string;
   /** free: the preview a free user gets (a picture for NGO/embassy/international/abroad jobs, else the over-the-limit text).
    *  paid: the job alert itself (under the "<Employer> is hiring" picture for those kinds). */
   as: TestAlertAs;
