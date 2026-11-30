@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AdminGrantPlan, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest, TestAlertRequest } from "@ethio/shared";
+import type { AdminGrantPlan, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
 import { api } from "@/lib/api";
 import { useSession } from "../miniapp/session";
 
@@ -121,10 +121,4 @@ export function useBroadcastAudience(audience: BroadcastAudience) {
 export function useBroadcast() {
   const { token } = useSession();
   return useMutation({ mutationFn: (body: BroadcastRequest) => api.admin.broadcast(token, body) });
-}
-
-/** Admin → Broadcast → Test a job alert: one job to your own chat, as a free or a paid user gets it. */
-export function useTestAlert() {
-  const { token } = useSession();
-  return useMutation({ mutationFn: (body: TestAlertRequest) => api.admin.testAlert(token, body) });
 }

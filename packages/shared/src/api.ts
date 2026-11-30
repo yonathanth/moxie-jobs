@@ -498,21 +498,6 @@ export interface BroadcastRequest {
   test?: boolean;
 }
 
-/** Admin → Broadcast → Test a job alert: send one job to yourself the way a plan gets it. */
-export const TEST_ALERT_AS = ["free", "paid"] as const;
-export type TestAlertAs = (typeof TEST_ALERT_AS)[number];
-export interface TestAlertRequest {
-  /** Empty = the newest open NGO, UN/AU, embassy, international company or abroad job. */
-  jobId?: string;
-  /** free: the preview a free user gets (a picture for NGO/embassy/international/abroad jobs, else the over-the-limit text).
-   *  paid: the job alert itself (under the "<Employer> is hiring" picture for those kinds). */
-  as: TestAlertAs;
-}
-export interface TestAlertResult {
-  /** What was sent, for the admin: "Picture preview", "Job alert with picture"… */
-  sent: string;
-}
-
 export interface BroadcastResult {
   /** People who will get it (1 for a test). */
   count: number;

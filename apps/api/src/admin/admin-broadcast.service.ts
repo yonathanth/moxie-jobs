@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type { Prisma, User } from "@ethio/db";
 import {
-  EMPLOYER_TYPES,
   MOMENT_IMAGES,
   cvPromo,
   employerLabel,
@@ -17,8 +16,6 @@ import {
   type BroadcastAudience,
   type BroadcastRequest,
   type BroadcastResult,
-  type TestAlertRequest,
-  type TestAlertResult,
 } from "@ethio/shared";
 import { BotService } from "../bot/bot.service";
 import * as M from "../bot/bot.messages";
@@ -90,33 +87,6 @@ export class AdminBroadcastService {
       await new Promise((r) => setTimeout(r, GAP_MS));
     }
     this.logger.log(`broadcast ${req.kind} → ${req.audience} done: ${sent}/${users.length} sent`);
-  }
-
-  /** One job to the admin's own chat, as a free user (the preview) or a paid user (the alert itself) gets it. Any status, so closed jobs can be checked too. */
-  async testAlert(admin: User, req: TestAlertRequest): Promise<TestAlertResult> {
-    const now = new Date();
-    const job = req.jobId
-      ? await this.prisma.job.findUnique({ where: { id: req.jobId } })
-      : // No job given: the newest open NGO, UN/AU, embassy, international company or abroad job (one with a name first, so the paid picture shows it).
-        ((await this.newestPremium(now, true)) ?? (await this.newestPremium(now, false)));
-    if (!job) throw new NotFoundException(req.jobId ? "No job with that id" : "No open NGO, UN, embassy or international job right now");
-    const sent = await this.bot.sendJobTest(admin.telegramId, job, req.as);
-    return { sent: `${sent}: ${job.title}` };
-  }
-
-  private newestPremium(now: Date, named: boolean) {
-    const premiumTypes = EMPLOYER_TYPES.filter((e) => e.premium).map((e) => e.id);
-    return this.prisma.job.findFirst({
-      where: {
-        status: "active",
-        AND: [
-          { OR: [{ deadline: null }, { deadline: { gt: now } }] },
-          { OR: [{ employerType: { in: premiumTypes } }, { isOverseas: true }] },
-          ...(named ? [{ company: { not: null } }] : []),
-        ],
-      },
-      orderBy: { firstSeenAt: "desc" },
-    });
   }
 
   /** The setup reminder is personal (their name); the rest are the same for everyone. */

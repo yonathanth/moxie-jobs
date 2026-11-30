@@ -34,8 +34,6 @@ import type {
   TaxonomyDto,
   BroadcastAudience,
   BroadcastRequest,
-  TestAlertRequest,
-  TestAlertResult,
   BroadcastResult,
   ShareAppKind,
 } from "@ethio/shared";
@@ -121,7 +119,6 @@ export const api = {
       request<AdminUserDetail>(`/admin/users/${id}/plan`, { method: "POST", token, body: JSON.stringify(body) }),
     broadcastAudience: (token: string, audience: BroadcastAudience) => request<BroadcastResult>(`/admin/broadcast/audience?audience=${audience}`, { token }),
     broadcast: (token: string, body: BroadcastRequest) => request<BroadcastResult>("/admin/broadcast", { method: "POST", token, body: JSON.stringify(body) }),
-    testAlert: (token: string, body: TestAlertRequest) => request<TestAlertResult>("/admin/broadcast/test-alert", { method: "POST", token, body: JSON.stringify(body) }),
     addSource: (token: string, handle: string) => request<void>("/admin/sources", { method: "POST", token, body: JSON.stringify({ handle }) }),
   },
   cv: {
