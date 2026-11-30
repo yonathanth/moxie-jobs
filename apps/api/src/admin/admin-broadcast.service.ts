@@ -16,6 +16,8 @@ import {
   type BroadcastAudience,
   type BroadcastRequest,
   type BroadcastResult,
+  type TestAlertRequest,
+  type TestAlertResult,
 } from "@ethio/shared";
 import { BotService } from "../bot/bot.service";
 import * as M from "../bot/bot.messages";
@@ -87,6 +89,13 @@ export class AdminBroadcastService {
       await new Promise((r) => setTimeout(r, GAP_MS));
     }
     this.logger.log(`broadcast ${req.kind} → ${req.audience} done: ${sent}/${users.length} sent`);
+  }
+
+  /** One job to the admin's own chat, as a free user (the preview) or a paid user (the alert itself) gets it. Any status, so closed jobs can be checked too. */
+  async testAlert(admin: User, req: TestAlertRequest): Promise<TestAlertResult> {
+    const job = await this.prisma.job.findUnique({ where: { id: req.jobId } });
+    if (!job) throw new NotFoundException("No job with that id");
+    return { sent: await this.bot.sendJobTest(admin.telegramId, job, req.as) };
   }
 
   /** The setup reminder is personal (their name); the rest are the same for everyone. */

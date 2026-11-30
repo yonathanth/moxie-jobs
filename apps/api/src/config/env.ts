@@ -26,6 +26,8 @@ export const envSchema = z
     /** polling for local dev, webhook in production. */
     BOT_MODE: z.enum(["polling", "webhook"]).default("polling"),
     TELEGRAM_WEBHOOK_SECRET: z.string().regex(/^[A-Za-z0-9_-]{16,256}$/).optional(),
+    /** Signs the employer name on paid-plan job pictures (/og/msg/hiring); the same value as the worker and web app. */
+    CARD_SIGNING_SECRET: z.string().trim().min(16).optional(),
 
     /** Public base URL of this API (webhook target). */
     PUBLIC_API_URL: z.url(),

@@ -169,6 +169,21 @@ export function kindMatchPreview(
   return { image: `/og/msg/premium?job=${job.id}`, caption, buttons: proButton(l) };
 }
 
+/**
+ * Plans that include NGO, UN/AU, embassy, international company and abroad jobs get them under a picture
+ * "<Employer> is hiring: <title>" (`/og/msg/hiring`). The employer name is signed (`sign` = HMAC-SHA256 hex of
+ * `<id>|<name>` with CARD_SIGNING_SECRET, cut to 32 characters) so the web route prints only names we send.
+ * Null for other jobs: they go out as plain text.
+ */
+export function hiringCardPath(
+  job: { id: string; company: string | null; employerType: string | null; isOverseas: boolean; country?: string | null },
+  sign: (value: string) => string,
+): string | null {
+  if (!premiumBucket(job)) return null;
+  const by = (job.company?.trim() || hirerPhrase(job)).slice(0, 120);
+  return `/og/msg/hiring?job=${job.id}&by=${encodeURIComponent(by)}&sig=${sign(`${job.id}|${by}`)}`;
+}
+
 export interface MissedJob {
   title: string;
   /** Company name, or the kind of employer when the plan hides the name. */

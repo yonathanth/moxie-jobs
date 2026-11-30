@@ -212,6 +212,8 @@ export interface PublicJobDto {
   title: string;
   company: string | null;
   employerLabel: string | null;
+  /** Who is hiring, by kind only: "An NGO", "An international company" (`hirerPhrase`). */
+  hirer: string;
   location: string | null;
   jobType: string | null;
   experience: string | null;
@@ -494,6 +496,20 @@ export interface BroadcastRequest {
   jobId?: string;
   /** Send only to the admin asking. */
   test?: boolean;
+}
+
+/** Admin → Broadcast → Test a job alert: send one job to yourself the way a plan gets it. */
+export const TEST_ALERT_AS = ["free", "paid"] as const;
+export type TestAlertAs = (typeof TEST_ALERT_AS)[number];
+export interface TestAlertRequest {
+  jobId: string;
+  /** free: the preview a free user gets (a picture for NGO/embassy/international/abroad jobs, else the over-the-limit text).
+   *  paid: the job alert itself (under the "<Employer> is hiring" picture for those kinds). */
+  as: TestAlertAs;
+}
+export interface TestAlertResult {
+  /** What was sent, for the admin: "Picture preview", "Job alert with picture"… */
+  sent: string;
 }
 
 export interface BroadcastResult {

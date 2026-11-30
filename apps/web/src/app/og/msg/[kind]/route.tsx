@@ -1,4 +1,5 @@
-import { CV_PACK_CONTENTS, CV_PACKS, PLAN_NAME } from "@ethio/shared";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { CV_PACK_CONTENTS, CV_PACKS, PLAN_NAME, type PublicJobDto } from "@ethio/shared";
 import { getPublicJob, shortDate } from "@/lib/publicJob";
 import {
   ACCENT,
@@ -10,7 +11,6 @@ import {
   Frame,
   Headline,
   HINT,
-  Hidden,
   ICONS,
   INK,
   LINE,
@@ -25,10 +25,11 @@ import { APP_NAME } from "@/lib/config";
 /**
  * The pictures on the bot's messages (marketing and the main moments), one per
  * kind. Inputs are a few small query values (numbers, a plan, a date, a job id),
- * never free text, so the route can't be used to print arbitrary words on our brand.
+ * never free text (the hiring card's employer name is signed), so the route can't be used to print arbitrary words on our brand.
  *
  *   /og/msg/upgrade?price=199    /og/msg/cv     /og/msg/packs?p=99,199,349
  *   /og/msg/cap?n=4&cap=10       /og/msg/premium?job=<id>    /og/msg/missed?n=12
+ *   /og/msg/hiring?job=<id>&by=<employer>&sig=<hmac>  (signed by the worker)
  *   /og/msg/welcome  /og/msg/setup  /og/msg/allset
  *   /og/msg/plan?plan=pro&until=2026-12-25   /og/msg/renew?plan=pro&until=…[&lapsed=1]
  */
@@ -142,10 +143,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
       );
     }
 
+    // A kind of job the free plan lacks: "An NGO is hiring:" + the title, never the employer's name.
     case "premium": {
       const job = await getPublicJob(q.get("job") ?? "");
-      const title = job?.title ?? "An NGO, embassy or international job matched you";
-      const facts = job ? [job.location, job.deadline && !job.closed ? `Apply by ${shortDate(job.deadline)}` : null].filter((x): x is string => !!x) : [];
       return cardResponse(
         <Frame
           badge={{ text: "Matched to you" }}
@@ -160,22 +160,27 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
             cta: "Subscribe to see details",
           }}
         >
-          <Headline size={title.length > 50 ? 54 : 64}>{title}</Headline>
-          <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 22 }}>
-            {job?.employerLabel && (
-              <div style={{ display: "flex", padding: "8px 18px", borderRadius: 999, background: ACCENT_SOFT, color: ACCENT_STRONG, fontSize: 26, fontWeight: 700 }}>
-                {job.employerLabel}
-              </div>
-            )}
-            <Hidden width={320} />
-          </div>
-          {facts.length > 0 && (
-            <div style={{ display: "flex", gap: 14, marginTop: 28 }}>
-              {facts.map((f) => (
-                <Chip key={f}>{f}</Chip>
-              ))}
-            </div>
+          {job ? (
+            <Hiring who={job.hirer} title={job.title} facts={factsOf(job)} />
+          ) : (
+            <Headline size={64} max={1072}>An NGO, embassy or international job matched you</Headline>
           )}
+        </Frame>,
+      );
+    }
+
+    // The same picture for plans that include these jobs, naming the employer: "UNICEF is hiring:".
+    // The name comes from the worker, signed (CARD_SIGNING_SECRET), so the route can't print other words
+    // and doesn't reveal the employer of a job to anyone who just has its id.
+    case "hiring": {
+      const id = q.get("job") ?? "";
+      const by = q.get("by") ?? "";
+      if (!by || by.length > 120 || !validSignature(`${id}|${by}`, q.get("sig"))) return new Response("Not found", { status: 404 });
+      const job = await getPublicJob(id);
+      if (!job) return new Response("Not found", { status: 404 });
+      return cardResponse(
+        <Frame badge={{ text: "Matched to you" }} footer={{ cta: "See details" }}>
+          <Hiring who={by} title={job.title} facts={factsOf(job)} />
         </Frame>,
       );
     }
@@ -357,6 +362,53 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
       );
   }
   return new Response("Not found", { status: 404 });
+}
+
+/** HMAC of the hiring card's values; the worker signs them the same way (`delivery/sender.ts`). */
+function validSignature(value: string, sig: string | null): boolean {
+  const secret = process.env.CARD_SIGNING_SECRET;
+  if (!secret || !sig) return false;
+  const want = createHmac("sha256", secret).update(value).digest("hex").slice(0, 32);
+  return sig.length === want.length && timingSafeEqual(Buffer.from(sig), Buffer.from(want));
+}
+
+function factsOf(job: PublicJobDto): string[] {
+  return [job.location, job.deadline && !job.closed ? `Apply by ${shortDate(job.deadline)}` : null].filter((x): x is string => !!x);
+}
+
+/** Content width inside the frame (1200 minus 64px padding each side). */
+const CONTENT_W = 1072;
+
+/**
+ * The largest title size that still fits, so short titles span the width: one line at the biggest sizes,
+ * two in the middle, three only when small. Geist bold averages ~0.56em a character; wrapping loses a
+ * little, hence 0.92 of the width.
+ */
+function titleSize(title: string): number {
+  for (const size of [112, 100, 92, 84, 76, 60, 54]) {
+    const perLine = Math.floor((CONTENT_W * 0.92) / (size * 0.56));
+    const lines = Math.ceil(title.length / perLine);
+    if (lines <= (size >= 92 ? 1 : size >= 76 ? 2 : 3)) return size;
+  }
+  return 48;
+}
+
+/** "An NGO is hiring:" (or "UNICEF is hiring:"), then the title across the full width, then place and deadline. */
+function Hiring({ who, title, facts }: { who: string; title: string; facts: string[] }) {
+  const shown = title.length > 140 ? `${title.slice(0, 139).trimEnd()}…` : title;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", width: CONTENT_W }}>
+      <div style={{ display: "flex", fontSize: 36, fontWeight: 700, color: ACCENT_STRONG, lineHeight: 1.2 }}>{`${who.length > 70 ? `${who.slice(0, 69).trimEnd()}…` : who} is hiring:`}</div>
+      <div style={{ display: "flex", marginTop: 14, fontSize: titleSize(shown), fontWeight: 700, lineHeight: 1.06, letterSpacing: -1.5, width: CONTENT_W }}>{shown}</div>
+      {facts.length > 0 && (
+        <div style={{ display: "flex", gap: 14, marginTop: 28 }}>
+          {facts.map((f) => (
+            <Chip key={f}>{f}</Chip>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** A CV sheet with a "tailored" stamp, for the CV card. */

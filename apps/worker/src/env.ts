@@ -39,6 +39,8 @@ const schema = z
     WEB_APP_URL: z.url().default("http://localhost:3000"),
     /** The bot's @username: links in preview texts (t.me/<bot>?startapp=…). Optional; without it the texts carry no links. */
     TELEGRAM_BOT_USERNAME: z.string().trim().min(1).transform((v) => v.replace(/^@/, "")).optional(),
+    /** Signs the employer name on paid-plan job pictures (/og/msg/hiring); the web app needs the same value. Unset = those jobs go out as text. */
+    CARD_SIGNING_SECRET: z.string().trim().min(16).optional(),
     /** API base URL (click-tracking redirect /r/:deliveryId; used only when https). */
     PUBLIC_API_URL: z.url().default("http://localhost:4000"),
 

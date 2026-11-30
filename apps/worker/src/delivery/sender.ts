@@ -6,7 +6,8 @@ import { BotBlockedError, ChatNotFoundError, sendMessage, sendPhoto } from "./bo
 import { buildCard } from "./card";
 import { loadSettings } from "./matcher";
 import { loadTaxonomy } from "../pipeline/taxonomy";
-import { effectivePlan, kindMatchPreview, limitReachedPromo, overLimitPreview, previewJobOf, resolveLimits, type PreviewLinks } from "@ethio/shared";
+import { createHmac } from "node:crypto";
+import { effectivePlan, hiringCardPath, kindMatchPreview, limitReachedPromo, overLimitPreview, previewJobOf, resolveLimits, type PreviewLinks } from "@ethio/shared";
 import { toButtons } from "./promo";
 import { startOfDayEat } from "./schedule";
 
@@ -188,8 +189,13 @@ export class Sender {
       fieldNames: job.fieldOfStudyIds.filter((id) => id !== "any_field").map((id) => fieldNames.get(id) ?? "").filter(Boolean),
       webAppUrl: env().WEB_APP_URL,
       publicApiUrl: env().PUBLIC_API_URL,
+      // Under a picture the text is a caption (Telegram allows 1024 characters).
+      maxChars: hiringImage(job) ? 1000 : undefined,
     });
-    const messageId = await sendMessage(chatId, card.text, { buttons: card.buttons });
+    const image = hiringImage(job);
+    const messageId = image
+      ? await sendPhoto(chatId, image, card.text, { buttons: card.buttons })
+      : await sendMessage(chatId, card.text, { buttons: card.buttons });
     await prisma.delivery.update({ where: { id: delivery.id }, data: { status: "sent", sentAt: new Date(), tgMessageId: BigInt(messageId) } });
     await new Promise((r) => setTimeout(r, PER_CHAT_GAP_MS));
   }
@@ -224,4 +230,10 @@ export class Sender {
   private async finish(ids: string[], status: "skipped" | "failed", error: string) {
     if (ids.length) await prisma.delivery.updateMany({ where: { id: { in: ids } }, data: { status, error } });
   }
+}
+
+/** The paid-plan picture for NGO, UN/AU, embassy, international company and abroad jobs; null = plain text (other jobs, or no CARD_SIGNING_SECRET). */
+function hiringImage(job: Job): string | null {
+  const secret = env().CARD_SIGNING_SECRET;
+  return secret ? hiringCardPath(job, (v) => createHmac("sha256", secret).update(v).digest("hex").slice(0, 32)) : null;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hirerPhrase, jobKindLabel, kindMatchPreview, missedDigest, overLimitPreview, previewSentence, startOfDayEat } from "../src/previews";
+import { hiringCardPath, hirerPhrase, jobKindLabel, kindMatchPreview, missedDigest, overLimitPreview, previewSentence, startOfDayEat } from "../src/previews";
 
 const links = { app: "https://jobs.example.app", bot: "https://t.me/gurshajobsbot" };
 const job = {
@@ -90,5 +90,17 @@ describe("versionedCardUrl", () => {
     expect(versionedCardUrl("/og/msg/avatar", "https://x.app/")).toBe(`https://x.app/og/msg/avatar?v=${CARD_VERSION}`);
     expect(versionedCardUrl("/og/msg/upgrade?price=199", "https://x.app")).toBe(`https://x.app/og/msg/upgrade?price=199&v=${CARD_VERSION}`);
     expect(versionedCardUrl("https://x.app/j/1/share.jpg", "https://other")).toBe(`https://x.app/j/1/share.jpg?v=${CARD_VERSION}`);
+  });
+});
+
+describe("hiring card", () => {
+  const sign = (v: string) => `sig(${v})`;
+  it("names the employer for NGO/UN/embassy/international/abroad jobs, signed", () => {
+    const p = hiringCardPath({ id: "j1", company: "UNICEF & Co", employerType: "international_org", isOverseas: false }, sign);
+    expect(p).toBe("/og/msg/hiring?job=j1&by=UNICEF%20%26%20Co&sig=sig(j1|UNICEF & Co)");
+  });
+  it("falls back to the kind without a name, and is null for other jobs", () => {
+    expect(hiringCardPath({ id: "j2", company: null, employerType: "ngo", isOverseas: false }, sign)).toContain("by=An%20NGO");
+    expect(hiringCardPath({ id: "j3", company: "Dashen Bank", employerType: "local_private", isOverseas: false }, sign)).toBeNull();
   });
 });

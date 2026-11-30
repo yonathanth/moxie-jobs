@@ -14,6 +14,7 @@ import {
   type EmployerFilter,
   type JobCardDto,
   type PublicJobDto,
+  hirerPhrase,
 } from "@ethio/shared";
 
 /** Pure feed helpers: DTO mapping (redacting locked jobs: kinds the plan lacks, or over today's limit), cursors, filter mapping. Unit-tested. */
@@ -45,6 +46,7 @@ export function toCard(job: Job, ctx: CardContext): JobCardDto {
     functionId: job.functionId,
     employerType: job.employerType,
     employerLabel: employerLabel(job.employerType) ?? (job.isOverseas ? "Abroad" : null),
+    hirer: hirerPhrase(job),
     location: locationText(job),
     deadline: job.deadline?.toISOString() ?? null,
     firstSeenAt: job.firstSeenAt.toISOString(),
@@ -110,6 +112,7 @@ export function toPublic(job: Job, now = new Date()): PublicJobDto {
     title: job.title,
     company: premium ? null : job.company,
     employerLabel: employerLabel(job.employerType) ?? (job.isOverseas ? "Abroad" : null),
+    hirer: hirerPhrase(job),
     location: locationText(job),
     jobType: jobTypeText(job.employmentType, job.positions),
     experience: premium ? null : experienceText(job.experienceMin, job.experienceMax),

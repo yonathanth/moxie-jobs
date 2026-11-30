@@ -1,7 +1,8 @@
-import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from "@nestjs/common";
+import { createHmac } from "node:crypto";
+import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, ServiceUnavailableException } from "@nestjs/common";
 import { autoRetry } from "@grammyjs/auto-retry";
 import { Bot, GrammyError, HttpError, InputFile, type Context } from "grammy";
-import type { User } from "@ethio/db";
+import type { Job, User } from "@ethio/db";
 import { ENV, type Env } from "../config/config.module";
 import {
   MOMENT_IMAGES,
@@ -10,6 +11,8 @@ import {
   applyTarget,
   buildCard,
   cvPromo,
+  hiringCardPath,
+  type TestAlertAs,
   kindMatchPreview,
   missedDigest,
   overLimitPreview,
@@ -255,6 +258,54 @@ export class BotService implements OnApplicationBootstrap, OnModuleDestroy {
       await this.bot.api.sendMessage(chat, reply.text, { parse_mode: "HTML", reply_markup: reply.reply_markup, link_preview_options: { is_disabled: true } });
       return true;
     }
+  }
+
+  /**
+   * Admins only (Admin → Broadcast → Test a job alert): one job sent to the admin's chat exactly as the worker
+   * sends it to a plan. free: the picture preview for NGO/embassy/international/abroad jobs, else the
+   * over-the-limit text. paid: the job alert, under the "<Employer> is hiring" picture for those kinds.
+   */
+  async sendJobTest(chat: bigint, job: Job, as: TestAlertAs): Promise<string> {
+    if (!this.enabled) throw new ServiceUnavailableException("The bot is off on this server");
+    // Buttons need https; in local dev they point at the live site so the layout still shows.
+    const web = this.env.WEB_APP_URL.startsWith("https://") ? this.env.WEB_APP_URL : "https://jobs.gomoxie.app";
+    const links: PreviewLinks = { app: web, bot: `https://t.me/${this.env.TELEGRAM_BOT_USERNAME}` };
+    const markup = (buttons: InlineButton[][]) => (buttons.length ? { inline_keyboard: buttons as never } : undefined);
+    const text = (t: string, buttons: InlineButton[][]) =>
+      this.bot.api.sendMessage(Number(chat), t, { parse_mode: "HTML", reply_markup: markup(buttons), link_preview_options: { is_disabled: true } });
+
+    if (as === "free") {
+      if (isPremiumJob(job)) {
+        const p = kindMatchPreview({ ...previewJobOf(job), employerType: job.employerType, isOverseas: job.isOverseas }, links);
+        await this.sendPhoto(chat, p.image, { text: p.caption, reply_markup: markup(p.buttons) });
+        return "Picture preview (employer hidden)";
+      }
+      const settings = await this.settings.get();
+      const over = overLimitPreview(previewJobOf(job), resolveLimits("free", settings).dailyJobCap ?? 5, links);
+      await text(over.text, over.buttons);
+      return "Over-the-daily-limit preview (free users get this job in full until their limit)";
+    }
+
+    const [source, fields] = await Promise.all([
+      this.prisma.source.findUnique({ where: { id: job.primarySourceId }, select: { title: true } }),
+      this.prisma.fieldOfStudy.findMany({ where: { id: { in: job.fieldOfStudyIds.filter((id) => id !== "any_field") } }, select: { name: true } }),
+    ]);
+    const secret = this.env.CARD_SIGNING_SECRET;
+    const image = secret ? hiringCardPath(job, (v) => createHmac("sha256", secret).update(v).digest("hex").slice(0, 32)) : null;
+    const card = buildCard(job, {
+      sourceTitle: source?.title ?? "Telegram",
+      deliveryId: "test",
+      fieldNames: fields.map((f) => f.name),
+      webAppUrl: web,
+      publicApiUrl: this.env.PUBLIC_API_URL,
+      maxChars: image ? 1000 : undefined,
+    });
+    if (image) {
+      await this.sendPhoto(chat, image, { text: card.text, reply_markup: markup(card.buttons) });
+      return "Job alert with the employer picture";
+    }
+    await text(card.text, card.buttons);
+    return isPremiumJob(job) ? "Job alert, text only (set CARD_SIGNING_SECRET for the picture)" : "Job alert";
   }
 
   /**

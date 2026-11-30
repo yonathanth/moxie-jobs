@@ -33,6 +33,11 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** Characters Telegram counts: the text without tags, entities as one. */
+function visibleLength(html: string): number {
+  return html.replace(/<[^>]+>/g, "").replace(/&(amp|lt|gt);/g, "x").length;
+}
+
 /** Callback data (≤ 64 bytes), used when the Mini App can't open (http in local dev). */
 export const MORE_JOBS_CALLBACK = "mj";
 /** "See details" when the Mini App can't open: the bot answers with how to apply and the link. */
@@ -52,6 +57,8 @@ export function buildCard(
     /** API base URL; with https, Apply goes through the click-tracking redirect. */
     publicApiUrl?: string | null;
     now?: Date;
+    /** Visible characters the text may use (a photo caption allows 1024); the summary is shortened to fit. */
+    maxChars?: number;
   },
 ): Card {
   const now = opts.now ?? new Date();
@@ -71,12 +78,23 @@ export function buildCard(
   ];
   for (const [label, value] of facts) if (value) lines.push("", `<b>${label}:</b> ${e(value)}`);
 
+  const head = lines.length;
   lines.push("", e(job.summary));
 
   const missing = notStated(job);
   lines.push("");
   if (missing.length) lines.push(`<i>Not stated: ${e(missing.join(", "))}</i>`);
   lines.push(`<i>via ${e(opts.sourceTitle)}</i>`);
+
+  if (opts.maxChars) {
+    const over = visibleLength(lines.join("\n")) - opts.maxChars;
+    if (over > 0) {
+      const keep = job.summary.length - over - 1;
+      // Too little room for a useful summary: drop it.
+      if (keep < 40) lines.splice(head, 2);
+      else lines[head + 1] = e(`${job.summary.slice(0, keep).trimEnd()}…`);
+    }
+  }
 
   const app = opts.webAppUrl?.startsWith("https://") ? (opts.webAppUrl.endsWith("/") ? opts.webAppUrl.slice(0, -1) : opts.webAppUrl) : null;
   const row: InlineButton[] = app

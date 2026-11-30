@@ -1,10 +1,10 @@
 "use client";
 
-import { Send } from "lucide-react";
+import { BellRing, Lock, Send } from "lucide-react";
 import { useState } from "react";
-import type { BroadcastAudience, BroadcastKind } from "@ethio/shared";
+import type { BroadcastAudience, BroadcastKind, TestAlertAs } from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { useBroadcast, useBroadcastAudience } from "@/components/admin/hooks";
+import { useBroadcast, useBroadcastAudience, useTestAlert } from "@/components/admin/hooks";
 import { Button, Card, Chip, ChipGroup, ErrorText, Section, Sheet, StickyFooter, cx } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 
@@ -62,6 +62,8 @@ export default function BroadcastPage() {
       <p className="mt-2 px-1 text-[13px] text-hint">
         Send a marketing picture now. The scheduled ones (12:30 and 19:00) keep running, and what you send here counts in their rotation.
       </p>
+
+      <TestAlert />
 
       <Section title="Message">
         <div className="flex flex-col gap-2.5">
@@ -153,5 +155,62 @@ export default function BroadcastPage() {
         </Sheet>
       )}
     </AdminShell>
+  );
+}
+
+/**
+ * One job sent to your own chat, exactly as the worker sends it. Free: the preview (a picture with the employer
+ * hidden for NGO, UN/AU, embassy, international company and abroad jobs, else the over-the-limit text).
+ * Paid: the job alert itself (under the "<Employer> is hiring" picture for those kinds).
+ */
+function TestAlert() {
+  const [jobId, setJobId] = useState("");
+  const [sent, setSent] = useState<string | null>(null);
+  const test = useTestAlert();
+  const job = jobId.trim().match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0];
+
+  const run = (as: TestAlertAs) =>
+    test.mutate(
+      { jobId: job!, as },
+      {
+        onSuccess: (r) => {
+          haptic.success();
+          setSent(`Sent to your chat: ${r.sent}.`);
+        },
+        onError: () => {
+          haptic.error();
+          setSent(null);
+        },
+      },
+    );
+
+  return (
+    <Section title="Test a job alert">
+      <Card>
+        <label className="block text-[13px] font-semibold">Job link or id</label>
+        <input
+          value={jobId}
+          onChange={(e) => {
+            setJobId(e.target.value);
+            setSent(null);
+          }}
+          placeholder="Paste a job link (…/j/<id>, …/app/jobs/<id>) or its id"
+          className="mt-2 h-11 w-full rounded-xl border border-separator bg-surface px-3 text-[14px] outline-none focus:border-ink"
+        />
+        <p className="mt-1.5 text-[12px] text-hint">Sends this job to your chat the way the bot sends it to a free or a paid user.</p>
+        <div className="mt-3 flex gap-2">
+          <Button variant="secondary" className="w-auto flex-1" disabled={!job} loading={test.isPending && test.variables?.as === "free"} onClick={() => run("free")}>
+            <Lock className="size-4" />
+            Free preview
+          </Button>
+          <Button variant="secondary" className="w-auto flex-1" disabled={!job} loading={test.isPending && test.variables?.as === "paid"} onClick={() => run("paid")}>
+            <BellRing className="size-4" />
+            Paid alert
+          </Button>
+        </div>
+        {test.error && <ErrorText>{test.error.message}</ErrorText>}
+        {sent && !test.error && <p className="mt-2 text-[13px] font-medium text-emerald">{sent}</p>}
+      </Card>
+    </Section>
   );
 }

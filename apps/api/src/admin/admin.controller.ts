@@ -4,7 +4,9 @@ import {
   ADMIN_USER_PLAN_FILTERS,
   BROADCAST_AUDIENCES,
   BROADCAST_KINDS,
+  TEST_ALERT_AS,
   type BroadcastResult,
+  type TestAlertResult,
   ADMIN_USER_STATUS_FILTERS,
   PLANS,
   type AdminOverviewDto,
@@ -33,6 +35,7 @@ const usersQuerySchema = z.object({
 const broadcastSchema = z
   .object({ kind: z.enum(BROADCAST_KINDS), audience: z.enum(BROADCAST_AUDIENCES), jobId: z.uuid().optional(), test: z.boolean().optional() })
   .strict();
+const testAlertSchema = z.object({ jobId: z.uuid(), as: z.enum(TEST_ALERT_AS) }).strict();
 const audienceSchema = z.object({ audience: z.enum(BROADCAST_AUDIENCES) });
 const grantSchema = z.object({ plan: z.enum(PLANS), days: z.number().int().min(1).max(366).optional() }).strict();
 
@@ -57,6 +60,13 @@ export class AdminController {
   @HttpCode(200)
   sendBroadcast(@CurrentUser() admin: User, @Body(new ZodValidationPipe(broadcastSchema)) body: z.infer<typeof broadcastSchema>): Promise<BroadcastResult> {
     return this.broadcast.send(admin, body);
+  }
+
+  /** Sends one job to the admin as a free or a paid user would get it. */
+  @Post("broadcast/test-alert")
+  @HttpCode(200)
+  testAlert(@CurrentUser() admin: User, @Body(new ZodValidationPipe(testAlertSchema)) body: z.infer<typeof testAlertSchema>): Promise<TestAlertResult> {
+    return this.broadcast.testAlert(admin, body);
   }
 
   @Get("users")
