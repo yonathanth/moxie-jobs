@@ -2,11 +2,15 @@
 
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { ScreenSkeleton } from "@/components/skeletons";
 import type { Preferences } from "@ethio/shared";
 import { useSavePreferences, useTaxonomy } from "@/components/miniapp/hooks";
+import { prefetchMainTabs } from "@/components/miniapp/Prefetch";
 import { useSession } from "@/components/miniapp/session";
+import { MoxieLoader } from "@/components/moxie";
+import { markWelcomeUpsell } from "@/components/UpgradeNudges";
 import { Portal } from "@/components/Portal";
 import { PreferenceSections } from "@/components/preferences/PreferenceSections";
 import { EMPTY_PREFERENCES } from "@/components/preferences/state";
@@ -21,18 +25,44 @@ import { AlertsPrompt, useMessagingStatus } from "@/components/miniapp/AlertsGat
  */
 export default function OnboardingPage() {
   const router = useRouter();
-  const { me } = useSession();
+  const qc = useQueryClient();
+  const { me, token } = useSession();
   const taxonomy = useTaxonomy();
   const save = useSavePreferences();
   const [prefs, setPrefs] = useState<Preferences>(EMPTY_PREFERENCES);
   const [done, setDone] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  // Set while this page saves: the save marks them onboarded a tick before `done` is set, and the
+  // "already set up" redirect below must not fire in between (it started a slow navigation to
+  // /app/preferences that raced "Continue to jobs").
+  const finishing = useRef(false);
   const messaging = useMessagingStatus();
 
   // Already set up (e.g. reopened an old link): go to the editor instead.
   useEffect(() => {
-    if (me.onboarded && !done) router.replace("/app/preferences");
+    if (me.onboarded && !done && !finishing.current) router.replace("/app/preferences");
   }, [me.onboarded, done, router]);
+
+  // The feed is where they go next: load its route now so Continue doesn't wait on the server.
+  useEffect(() => {
+    router.prefetch("/app/jobs");
+  }, [router]);
+
+  /**
+   * Moxie covers the screen while the feed's first page loads (at most a few seconds), then the feed
+   * opens already filled. She stays until this page unmounts, so nothing flashes in between.
+   */
+  const goToJobs = async () => {
+    if (leaving) return;
+    setLeaving(true);
+    markWelcomeUpsell();
+    const started = Date.now();
+    await Promise.race([prefetchMainTabs(qc, token).catch(() => undefined), sleep(MAX_READY_WAIT_MS)]);
+    const left = MIN_MOXIE_MS - (Date.now() - started);
+    if (left > 0) await sleep(left);
+    router.replace("/app/jobs");
+  };
 
   if (taxonomy.isPending) return <ScreenSkeleton variant="form" />;
   if (taxonomy.isError) {
@@ -44,14 +74,19 @@ export default function OnboardingPage() {
   }
 
   const picked = prefs.professionIds.length + prefs.functionIds.length;
-  const save_ = () =>
+  const save_ = () => {
+    finishing.current = true;
     save.mutate(prefs, {
       onSuccess: () => {
         haptic.success();
         setDone(true);
       },
-      onError: () => haptic.error(),
+      onError: () => {
+        finishing.current = false;
+        haptic.error();
+      },
     });
+  };
   // Opened from a link without starting the bot: alerts can't reach them until they allow messages, so that
   // comes first (and the first jobs, sent right after saving, then arrive).
   const finish = () => {
@@ -95,10 +130,24 @@ export default function OnboardingPage() {
         />
       )}
 
-      {done && <AllSet onContinue={() => router.replace("/app/jobs")} />}
+      {done && !leaving && <AllSet onContinue={() => void goToJobs()} />}
+      {leaving && (
+        <MoxieLoader
+          animation="loading"
+          crowned={me.plan !== "free"}
+          messages={["Getting your jobs ready…", "Matching jobs to you…", "Almost there…"]}
+        />
+      )}
     </Screen>
   );
 }
+
+/** Moxie stays at least this long, so she registers instead of flickering. */
+const MIN_MOXIE_MS = 1500;
+/** Never hold them longer than this: past it the feed opens and finishes loading itself. */
+const MAX_READY_WAIT_MS = 6000;
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function AllSet({ onContinue }: { onContinue: () => void }) {
   return (

@@ -7,11 +7,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CvContent, CvDetailDto, CvReviewTip } from "@ethio/shared";
 import { CvEditor, type EditorTarget } from "@/components/cv/editor/CvEditor";
 import { CvPreview } from "@/components/cv/CvPreview";
-import { PackCards } from "@/components/cv/PackCards";
-import { PackPay, type PackPurchase } from "@/components/cv/flow";
+import { CvLimitOptions, PackPay, type PackPurchase } from "@/components/cv/flow";
 import { useCv, useCvPreview, useCvTemplates, useDeleteCv, usePolishCv, useReviewCv, useSendCv, useUnlockCv, useUpdateCv } from "@/components/cv/hooks";
 import { ScoreChip, ScoreSheet } from "@/components/cv/ScorePanel";
-import { useBackButton, usePricing } from "@/components/miniapp/hooks";
+import { useBackButton } from "@/components/miniapp/hooks";
+import { useSession } from "@/components/miniapp/session";
 import { CvPageSkeleton, PaperSkeleton, TemplatesSkeleton } from "@/components/skeletons";
 import { Badge, Button, CenteredMessage, cx, Dialog, ErrorText, IconTile, Sheet, Skeleton, Spinner, StickyFooter } from "@/components/ui";
 import { BOT_URL } from "@/lib/config";
@@ -285,6 +285,7 @@ function SaveChip({ state, onSave }: { state: "saved" | "saving" | "unsaved" | "
  * downloaded by unlocking it: with a CV credit if they have one, otherwise after buying a CV pack.
  */
 function Actions({ cv, onCheckout, flushing }: { cv: CvDetailDto; onCheckout: (p: PackPurchase) => void; flushing: boolean }) {
+  const { me } = useSession();
   const send = useSendCv(cv.id);
   const unlock = useUnlockCv(cv.id);
   const [done, setDone] = useState(false);
@@ -330,7 +331,9 @@ function Actions({ cv, onCheckout, flushing }: { cv: CvDetailDto; onCheckout: (p
           <p className="text-center text-[11px] text-hint">
             {cv.unlockCredits > 0
               ? `Uses 1 of your ${cv.unlockCredits} ${cv.kind === "tailored" ? "tailored" : "new"} CV ${cv.unlockCredits === 1 ? "credit" : "credits"}.`
-              : "You've used the CVs in your plan. Get a CV pack to download this one."}
+              : me.effectivePlan === "free"
+                ? "Subscribe or get a CV pack to download this one."
+                : "You've used the CVs in your plan. Get a CV pack to download this one."}
           </p>
         )}
       </StickyFooter>
@@ -377,25 +380,21 @@ function DownloadedDialog({ cv, onClose }: { cv: Pick<CvDetailDto, "jobId" | "ki
   );
 }
 
-/** Pick a CV pack; one of its credits unlocks this CV as soon as it's paid. */
+/**
+ * Out of CVs on download. Free plan: subscribe (the plan unlocks this CV right after paying) or buy a
+ * CV pack. Paid plan: CV packs only; one credit unlocks this CV as soon as it's paid.
+ */
 function PackSheet({ cvId, onClose, onCheckout }: { cvId: string; onClose: () => void; onCheckout: (p: PackPurchase) => void }) {
-  const pricing = usePricing();
+  const { me } = useSession();
+  const free = me.effectivePlan === "free";
   return (
-    <Sheet title="Get a CV pack to download" onClose={onClose}>
-      <p className="mb-5 text-[13px] text-hint">One credit unlocks this CV and we send the PDF to your chat. The rest are yours for later.</p>
-      {pricing.data ? (
-        <PackCards
-          packs={pricing.data.packs}
-          busyId={null}
-          disabled={false}
-          onBuy={(pack) => {
-            haptic.select();
-            onCheckout({ pack, cvId });
-          }}
-        />
-      ) : (
-        <TemplatesSkeleton />
-      )}
+    <Sheet title={free ? "Unlock this CV to download" : "Get a CV pack to download"} onClose={onClose}>
+      <p className="mb-5 text-[13px] text-hint">
+        {free
+          ? "Subscribe and this CV unlocks right away, with new CVs every month. Or buy a CV pack: one credit unlocks this CV and the rest are yours for later."
+          : "You've used the CVs in your plan this month. One pack credit unlocks this CV and we send the PDF to your chat. The rest are yours for later."}
+      </p>
+      <CvLimitOptions cvId={cvId} onClose={onClose} onCheckout={onCheckout} />
     </Sheet>
   );
 }

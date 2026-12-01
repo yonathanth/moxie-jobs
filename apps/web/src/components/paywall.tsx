@@ -49,7 +49,7 @@ import { Button, ErrorText, IconTile } from "./ui";
  * allows more (just the normal max).
  */
 
-export type PaywallReason = "professions" | "categories" | "fields" | "locations" | "premium_job" | "daily_cap" | "cv_ai" | "cvs" | "renew";
+export type PaywallReason = "professions" | "categories" | "fields" | "locations" | "premium_job" | "daily_cap" | "cv_ai" | "cvs" | "renew" | "welcome";
 type Period = (typeof SOLD_PERIODS)[number];
 
 const LIMIT_KEY: Partial<Record<PaywallReason, keyof PlanLimits>> = {
@@ -103,6 +103,11 @@ const COPY: Record<PaywallReason, { icon: LucideIcon; title: string; body: (cur:
     title: "Keep your plan",
     body: (_cur, _next, plan) => `Renew ${PLAN_NAME[plan]} and the new time is added to what you have left.`,
   },
+  welcome: {
+    icon: Crown,
+    title: "Get every job that fits you",
+    body: () => "You're set up on the free plan. Subscribe to get every match the moment it's posted, and a CV made for each job.",
+  },
   cvs: {
     icon: FileText,
     title: "Get CVs every month",
@@ -128,7 +133,7 @@ function plansFor(reason: PaywallReason, me: MeDto, limitsOf: (p: PaidPlan) => P
     if (reason === "premium_job") return next.premiumJobs && !me.limits.premiumJobs;
     if (reason === "daily_cap") return next.dailyJobCap === null && me.limits.dailyJobCap !== null;
     if (reason === "renew") return p === me.plan;
-    if (reason === "cv_ai") return me.effectivePlan === "free";
+    if (reason === "cv_ai" || reason === "welcome") return me.effectivePlan === "free";
     if (reason === "cvs") return moreCvs(next.cvNewPerMonth, me.limits.cvNewPerMonth) || moreCvs(next.cvTailorPerMonth, me.limits.cvTailorPerMonth);
     return key ? (next[key] as number) > (me.limits[key] as number) : false;
   });
@@ -140,6 +145,8 @@ interface GateOptions {
   /** Headline and text in place of the reason's own (used by the upgrade nudges). */
   title?: string;
   body?: string;
+  /** Open straight on this plan's "how long" step (they already picked it, e.g. in the CV pack sheet). */
+  plan?: PaidPlan;
 }
 
 interface Paywall {
@@ -184,6 +191,7 @@ export function PaywallProvider({ children }: { children: React.ReactNode }) {
           then={open.options?.then}
           title={open.options?.title}
           body={open.options?.body}
+          startPlan={open.options?.plan && open.plans.includes(open.options.plan) ? open.options.plan : undefined}
           me={me}
           limitsOf={limitsOf}
           pricing={pricing.data ?? null}
@@ -202,6 +210,7 @@ function PaywallSheet({
   then,
   title,
   body,
+  startPlan,
   me,
   limitsOf,
   pricing,
@@ -212,12 +221,13 @@ function PaywallSheet({
   then?: string;
   title?: string;
   body?: string;
+  startPlan?: PaidPlan;
   me: MeDto;
   limitsOf: (p: PaidPlan) => PlanLimits;
   pricing: PricingDto | null;
   onClose: () => void;
 }) {
-  const [step, setStep] = useState<Step>({ kind: "plans" });
+  const [step, setStep] = useState<Step>(startPlan ? { kind: "period", plan: startPlan } : { kind: "plans" });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -310,7 +320,69 @@ function PlansStep({
       </h2>
       <p className="mt-1.5 text-[15px] text-hint">{body ?? copy.body(me.limits, limitsOf(plans[0]), plans[0])}</p>
 
-      <div className="mt-5 flex flex-col gap-3">
+      {reason === "welcome" && (
+        <ul className="mt-4 flex flex-col gap-1.5">
+          {planBenefits(limitsOf(plans[0])).map((b) => (
+            <li key={b} className="flex items-start gap-2 text-[14px]">
+              <Check className="mt-0.5 size-4 shrink-0 text-accent" strokeWidth={2.5} />
+              {b}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="mt-5">
+        <PlanCards plans={plans} limitsOf={limitsOf} pricing={pricing} onPick={onPick} />
+      </div>
+
+      <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-xs text-hint">
+        <ShieldCheck className="size-3.5 shrink-0" />
+        One-time payment, no auto-renewal.
+      </p>
+    </>
+  );
+}
+
+/**
+ * The plans that lift this limit, as cards, for screens outside the paywall (e.g. the CV pack sheet, where
+ * free users see plans and packs side by side). Tapping one opens the paywall on that plan. Renders nothing
+ * when no plan lifts it.
+ */
+export function PlanChoices({ reason, then, onPicked }: { reason: PaywallReason; then?: string; onPicked?: () => void }) {
+  const { me } = useSession();
+  const pricing = usePricing();
+  const { gate } = usePaywall();
+  const limitsOf = (p: PaidPlan) => pricing.data?.limits[p] ?? DEFAULT_PLAN_LIMITS[p];
+  const plans = plansFor(reason, me, limitsOf);
+  if (plans.length === 0) return null;
+  return (
+    <PlanCards
+      plans={plans}
+      limitsOf={limitsOf}
+      pricing={pricing.data ?? null}
+      onPick={(plan) => {
+        haptic.select();
+        onPicked?.();
+        gate(reason, { plan, then });
+      }}
+    />
+  );
+}
+
+function PlanCards({
+  plans,
+  limitsOf,
+  pricing,
+  onPick,
+}: {
+  plans: PaidPlan[];
+  limitsOf: (p: PaidPlan) => PlanLimits;
+  pricing: PricingDto | null;
+  onPick: (plan: PaidPlan) => void;
+}) {
+  return (
+    <>
+      <div className="flex flex-col gap-3">
         {plans.map((plan) => (
           <button
             key={plan}
@@ -345,11 +417,6 @@ function PlansStep({
           </button>
         ))}
       </div>
-
-      <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-xs text-hint">
-        <ShieldCheck className="size-3.5 shrink-0" />
-        One-time payment, no auto-renewal.
-      </p>
     </>
   );
 }

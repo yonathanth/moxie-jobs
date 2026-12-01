@@ -7,7 +7,7 @@ import { useAfterPayment } from "../miniapp/AfterPayment";
 import { usePricing } from "../miniapp/hooks";
 import { useSession } from "../miniapp/session";
 import { MoxieLoader } from "../moxie";
-import { usePaywall } from "../paywall";
+import { PlanChoices } from "../paywall";
 import { PayWithChapa } from "../PayWithChapa";
 import { Sheet, Skeleton } from "../ui";
 import { formatBirr } from "@/lib/plans";
@@ -78,41 +78,51 @@ export function useWorkingHold() {
 /** A CV pack they chose to buy (paid in PackWaiting), optionally for a locked CV it then unlocks. */
 export type PackPurchase = { pack: CvPackId; cvId?: string };
 
-/** Out of CVs: pick a pack. After paying, the CV they were making is made straight away. */
+/** Out of CVs: pick a pack (or, on the free plan, a plan). After paying, the CV they were making is made straight away. */
 export function PackPrompt({ message, onClose, onCheckout }: { message: string; onClose: () => void; onCheckout: (p: PackPurchase) => void }) {
-  const paywall = usePaywall();
-  const pricing = usePricing();
   return (
     <Sheet title="Get more CVs" onClose={onClose}>
-      <p className="mb-5 text-[13px] text-hint">{message} Pick a CV pack and we&apos;ll make this CV as soon as you&apos;ve paid. Nothing you typed is lost.</p>
-      {pricing.data ? (
-        <PackCards
-          packs={pricing.data.packs}
-          busyId={null}
-          disabled={false}
-          onBuy={(pack) => {
-            haptic.select();
-            onCheckout({ pack });
-          }}
-        />
-      ) : (
-        <div className="flex flex-col gap-3">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-[76px] rounded-2xl" />
-          ))}
-        </div>
-      )}
-      <button
-        type="button"
-        onClick={() => {
-          onClose();
-          paywall.gate("cvs");
-        }}
-        className="mt-4 w-full text-center text-[13px] font-semibold text-accent-strong"
-      >
-        Or get Pro: new and tailored CVs every month
-      </button>
+      <p className="mb-5 text-[13px] text-hint">{message} Nothing you typed is lost.</p>
+      <CvLimitOptions onClose={onClose} onCheckout={onCheckout} />
     </Sheet>
+  );
+}
+
+/**
+ * What to offer when the CVs a plan includes are used up (making one, or downloading a locked one):
+ *   free plan → the plans (new and tailored CVs every month, plus everything else) and the CV packs
+ *   paid plan → CV packs only (they already subscribe; no upsell to a bigger plan here)
+ * `cvId`: the locked CV a pack credit unlocks once paid.
+ */
+export function CvLimitOptions({ cvId, onClose, onCheckout }: { cvId?: string; onClose: () => void; onCheckout: (p: PackPurchase) => void }) {
+  const { me } = useSession();
+  const pricing = usePricing();
+  const free = me.effectivePlan === "free";
+  const packs = pricing.data ? (
+    <PackCards
+      packs={pricing.data.packs}
+      busyId={null}
+      disabled={false}
+      onBuy={(pack) => {
+        haptic.select();
+        onCheckout({ pack, cvId });
+      }}
+    />
+  ) : (
+    <div className="flex flex-col gap-3">
+      {[0, 1, 2].map((i) => (
+        <Skeleton key={i} className="h-[76px] rounded-2xl" />
+      ))}
+    </div>
+  );
+  if (!free) return packs;
+  return (
+    <>
+      <p className="mb-2.5 text-[13px] font-semibold">Subscribe: new and tailored CVs every month</p>
+      <PlanChoices reason="cvs" onPicked={onClose} />
+      <p className="mb-2.5 mt-5 text-[13px] font-semibold">Or buy a CV pack: CVs that never expire</p>
+      {packs}
+    </>
   );
 }
 
