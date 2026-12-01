@@ -1,7 +1,6 @@
 "use client";
 
 import clsx from "clsx";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   Briefcase,
   Building2,
@@ -19,7 +18,6 @@ import {
   XCircle,
   type LucideIcon,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   DEFAULT_PLAN_LIMITS,
@@ -32,13 +30,14 @@ import {
   type PlanLimits,
   type PricingDto,
 } from "@ethio/shared";
-import { usePricing, useRefreshMe } from "@/components/miniapp/hooks";
+import { useAfterPayment } from "@/components/miniapp/AfterPayment";
+import { usePricing } from "@/components/miniapp/hooks";
 import { useSession } from "@/components/miniapp/session";
 import { formatBirr, paywallTagline, planBenefits, savingVsMonthly } from "@/lib/plans";
 import { haptic } from "@/lib/telegram";
 import { PayWithChapa } from "./PayWithChapa";
 import { Portal } from "./Portal";
-import { Button, ErrorText, IconTile, Spinner } from "./ui";
+import { Button, ErrorText, IconTile } from "./ui";
 
 /**
  * Paywalls: shown the moment a user tries something their plan doesn't allow
@@ -460,23 +459,7 @@ function PayingStep({
   onBack: () => void;
   onClose: () => void;
 }) {
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const refresh = useRefreshMe();
-  const [paid, setPaid] = useState(false);
-
-  if (paid) {
-    return (
-      <div className="flex flex-col items-center pt-4 text-center">
-        <IconTile tone="neutral">
-          <Spinner />
-        </IconTile>
-        <h2 id="paywall-title" className="mt-4 text-xl font-bold tracking-tight">
-          Switching you to {PLAN_NAME[plan]}…
-        </h2>
-      </div>
-    );
-  }
+  const { applyPayment } = useAfterPayment();
   return (
     <PayWithChapa
       purchase={{ kind: "plan", plan, period }}
@@ -484,14 +467,13 @@ function PayingStep({
       label={`${PLAN_NAME[plan]} · ${PERIOD_LABEL[period]}`}
       onCancel={onBack}
       onPaid={() => {
-        setPaid(true);
-        // New limits everywhere: /me, then every list and job that was locked or capped.
-        refresh.mutate(undefined, {
-          onSettled: () => {
-            void queryClient.invalidateQueries();
-            onClose();
-            if (then) router.push(then);
-          },
+        // Moxie covers the screen while /me and every list reload under the new plan, then hands back
+        // where they were (or `then`), so they never land on the old locked feed.
+        onClose();
+        void applyPayment({
+          messages: [`Switching you to ${PLAN_NAME[plan]}…`, "Unlocking your jobs…", "Refreshing your feed…"],
+          doneMessage: `You're on ${PLAN_NAME[plan]}!`,
+          then,
         });
       }}
     />

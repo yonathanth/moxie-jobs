@@ -6,6 +6,7 @@ import { useState } from "react";
 import { BottomNav } from "../BottomNav";
 import { PaywallProvider } from "../paywall";
 import { UpgradeNudges } from "../UpgradeNudges";
+import { AfterPaymentProvider } from "./AfterPayment";
 import { AlertsGate } from "./AlertsGate";
 import { Prefetch } from "./Prefetch";
 import { SessionGate } from "./session";
@@ -34,13 +35,15 @@ export function MiniAppProvider({ children }: { children: React.ReactNode }) {
         onError={() => setScriptDone(true)}
       />
       <SessionGate scriptReady={scriptDone}>
-        <PaywallProvider>
-          {children}
-          <BottomNav />
-          <Prefetch />
-          <UpgradeNudges />
-          <AlertsGate />
-        </PaywallProvider>
+        <AfterPaymentProvider>
+          <PaywallProvider>
+            {children}
+            <BottomNav />
+            <Prefetch />
+            <UpgradeNudges />
+            <AlertsGate />
+          </PaywallProvider>
+        </AfterPaymentProvider>
       </SessionGate>
     </QueryClientProvider>
   );

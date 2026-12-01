@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CV_PACK_CONTENTS, type CvPackId, type CvQuotaDto } from "@ethio/shared";
 import { PackCards } from "./PackCards";
+import { useAfterPayment } from "../miniapp/AfterPayment";
 import { usePricing } from "../miniapp/hooks";
 import { useSession } from "../miniapp/session";
 import { MoxieLoader } from "../moxie";
@@ -127,6 +128,8 @@ export function PackWaiting({ payment, onPaid, onCancel }: { payment: PackPurcha
 /** The pay step for a CV pack, without a frame (modals and pages put it in their own). */
 export function PackPay({ purchase, onPaid, onCancel }: { purchase: PackPurchase; onPaid: () => void; onCancel: () => void }) {
   const pricing = usePricing();
+  // The CV flow shows its own Moxie next, so the account (credits, unlocked CVs) reloads quietly behind it.
+  const { reloadAll } = useAfterPayment();
   const pack = pricing.data?.packs.find((p) => p.id === purchase.pack);
   if (!pack) return <Skeleton className="h-72 rounded-2xl" />;
   return (
@@ -134,7 +137,10 @@ export function PackPay({ purchase, onPaid, onCancel }: { purchase: PackPurchase
       purchase={{ kind: "pack", pack: purchase.pack, cvId: purchase.cvId }}
       amount={pack.price}
       label={`${CV_PACK_CONTENTS[purchase.pack].name} CV pack`}
-      onPaid={onPaid}
+      onPaid={() => {
+        void reloadAll();
+        onPaid();
+      }}
       onCancel={onCancel}
     />
   );

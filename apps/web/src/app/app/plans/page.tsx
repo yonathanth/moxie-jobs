@@ -1,6 +1,5 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
 
 import clsx from "clsx";
 import { Check, CheckCircle2, Clock, Crown, Lock, ShieldCheck, XCircle } from "lucide-react";
@@ -21,7 +20,8 @@ import {
   type PricingDto,
 } from "@ethio/shared";
 import { ScreenSkeleton } from "@/components/skeletons";
-import { useBackButton, usePricing, useRefreshMe } from "@/components/miniapp/hooks";
+import { useAfterPayment } from "@/components/miniapp/AfterPayment";
+import { useBackButton, usePricing } from "@/components/miniapp/hooks";
 import { PayWithChapa, type Purchase } from "@/components/PayWithChapa";
 import { PackCards } from "@/components/cv/PackCards";
 import { useSession } from "@/components/miniapp/session";
@@ -256,8 +256,7 @@ function PlanCard({
 /** Paying for a plan or a CV pack inside the app; then what they got. */
 function Paying({ purchase, pricing, onDone }: { purchase: Purchase; pricing: PricingDto; onDone: () => void }) {
   const router = useRouter();
-  const refresh = useRefreshMe();
-  const queryClient = useQueryClient();
+  const { applyPayment } = useAfterPayment();
   const [paid, setPaid] = useState<PaymentDto | null>(null);
 
   if (!paid) {
@@ -273,8 +272,19 @@ function Paying({ purchase, pricing, onDone }: { purchase: Purchase; pricing: Pr
             onCancel={onDone}
             onPaid={(p) => {
               setPaid(p);
-              // New plan or credits: refresh everything (CVs it unlocked, the feed, limits).
-              refresh.mutate(undefined, { onSettled: () => void queryClient.invalidateQueries() });
+              // New plan or credits: Moxie covers the screen while everything reloads (CVs it unlocked, the
+              // feed, limits), then the success screen below shows with fresh data behind it.
+              void applyPayment(
+                purchase.kind === "plan"
+                  ? {
+                      messages: [`Switching you to ${PLAN_NAME[purchase.plan]}…`, "Unlocking your jobs…", "Refreshing your feed…"],
+                      doneMessage: `You're on ${PLAN_NAME[purchase.plan]}!`,
+                    }
+                  : {
+                      messages: ["Adding your CVs…", "Unlocking your CVs…", "Refreshing your account…"],
+                      doneMessage: `Your ${CV_PACK_CONTENTS[purchase.pack].name} pack is ready!`,
+                    },
+              );
             }}
           />
         </div>
