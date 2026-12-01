@@ -132,10 +132,12 @@ let shownThisOpen = false;
 /** Set when onboarding finishes; the welcome pop-up shows once on the feed and clears it. */
 const WELCOME_KEY = "welcome";
 const WELCOME_DELAY_MS = 3_500;
+/** The welcome pop-up after onboarding is off for now. Set to true to bring it back. */
+const WELCOME_NUDGE = false;
 
 /** Called by onboarding on "Continue to jobs": the feed shows the one-time welcome upgrade pop-up. */
 export function markWelcomeUpsell() {
-  write(WELCOME_KEY, Date.now());
+  if (WELCOME_NUDGE) write(WELCOME_KEY, Date.now());
 }
 
 export function UpgradeNudges() {
@@ -150,7 +152,7 @@ export function UpgradeNudges() {
   // Once, right after onboarding: a few seconds after the feed opens, what subscribing gives them.
   // Exempt from the first-day and quiet rules (it's the only pop-up they'll see that day).
   useEffect(() => {
-    if (shownThisOpen || isOpen || pathname !== "/app/jobs" || !read(WELCOME_KEY)) return;
+    if (shownThisOpen || isOpen || !WELCOME_NUDGE || pathname !== "/app/jobs" || !read(WELCOME_KEY)) return;
     const timer = setTimeout(() => {
       // Only once, whatever happens: a paid or beta user (no plan to sell) just clears it.
       write(WELCOME_KEY, 0);
@@ -160,7 +162,7 @@ export function UpgradeNudges() {
   }, [pathname, gate, isOpen]);
 
   useEffect(() => {
-    if (shownThisOpen || isOpen || !me.onboarded || !SHOW_ON.has(pathname) || read(WELCOME_KEY)) return;
+    if (shownThisOpen || isOpen || !me.onboarded || !SHOW_ON.has(pathname) || (WELCOME_NUDGE && read(WELCOME_KEY))) return;
     const timer = setTimeout(() => {
       const now = Date.now();
       // Local dev view (/app?as=free): show on every load so it can be checked.
