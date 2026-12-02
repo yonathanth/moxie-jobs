@@ -8,7 +8,8 @@ import { useAdminSettings, useSaveSettings } from "@/components/admin/hooks";
 import { Button, Chip, ChipGroup, ErrorText, Section, StickyFooter, Toggle } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 
-type Draft = Pick<AdminSettingsDto, "betaAllPro" | "unpaidJobs" | "delivery">;
+type Draft = Pick<AdminSettingsDto, "betaAllPro" | "unpaidJobs" | "delivery" | "creators">;
+const toDraft = (s: AdminSettingsDto): Draft => ({ betaAllPro: s.betaAllPro, unpaidJobs: s.unpaidJobs, delivery: s.delivery, creators: s.creators });
 
 export default function SettingsAdminPage() {
   const settings = useAdminSettings();
@@ -17,7 +18,7 @@ export default function SettingsAdminPage() {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    if (settings.data && !draft) setDraft({ betaAllPro: settings.data.betaAllPro, unpaidJobs: settings.data.unpaidJobs, delivery: settings.data.delivery });
+    if (settings.data && !draft) setDraft(toDraft(settings.data));
   }, [settings.data, draft]);
 
   if (!draft) {
@@ -33,7 +34,7 @@ export default function SettingsAdminPage() {
     setDraft((d) => d && { ...d, ...patch });
   };
   const setDelivery = (patch: Partial<Draft["delivery"]>) => set({ delivery: { ...draft.delivery, ...patch } });
-  const original = settings.data && { betaAllPro: settings.data.betaAllPro, unpaidJobs: settings.data.unpaidJobs, delivery: settings.data.delivery };
+  const original = settings.data && toDraft(settings.data);
   const dirty = JSON.stringify(draft) !== JSON.stringify(original);
 
   return (
@@ -68,6 +69,11 @@ export default function SettingsAdminPage() {
         <p className="mt-3 text-[12px] text-hint">Alerts matched during quiet hours wait until they end. Same start and end = no quiet hours.</p>
       </Section>
 
+      <Section title="Creators" description="How long a creator earns from the people their link brings.">
+        <NumberField label="Months after joining (0 = forever)" value={draft.creators.earnMonths} min={0} max={120} onChange={(earnMonths) => set({ creators: { earnMonths } })} />
+        <p className="mt-3 text-[12px] text-hint">Applies to payments from now on; earnings already recorded stay.</p>
+      </Section>
+
       <StickyFooter>
         {save.error && <ErrorText>{save.error.message}</ErrorText>}
         <Button
@@ -77,7 +83,7 @@ export default function SettingsAdminPage() {
             save.mutate(draft, {
               onSuccess: (data) => {
                 haptic.success();
-                setDraft({ betaAllPro: data.betaAllPro, unpaidJobs: data.unpaidJobs, delivery: data.delivery });
+                setDraft(toDraft(data));
                 setSaved(true);
               },
               onError: () => haptic.error(),

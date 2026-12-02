@@ -145,6 +145,7 @@ export class AdminService {
       planLimits: Object.fromEntries(PLANS.map((p) => [p, resolveLimits(p, s)])) as AdminSettingsDto["planLimits"],
       cvPackPrices: resolveCvPackPrices(s),
       unpaidCvCap: s.unpaidCvCap,
+      creators: s.creators,
     };
   }
 

@@ -5,6 +5,7 @@ import { LoggerModule } from "nestjs-pino";
 import { AuthModule } from "./auth/auth.module";
 import { AdminModule } from "./admin/admin.module";
 import { BillingModule } from "./billing/billing.module";
+import { CreatorsModule } from "./creators/creators.module";
 import { CvModule } from "./cv/cv.module";
 import { JobsModule } from "./jobs/jobs.module";
 import { BotModule } from "./bot/bot.module";
@@ -43,6 +44,7 @@ const env = loadEnv();
     BillingModule,
     JobsModule,
     CvModule,
+    CreatorsModule,
     AdminModule,
   ],
   controllers: [HealthController, RedirectController],

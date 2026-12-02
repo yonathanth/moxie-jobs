@@ -13,6 +13,7 @@ import { Badge, Button, Card, cx, IconTile, PageHeader, Screen, Section, Sheet, 
 import { haptic } from "@/lib/telegram";
 import { ContactForm } from "@/components/cv/ContactForm";
 import { ShareAppCard } from "@/components/ShareAppCard";
+import { MyCreatorSection } from "@/components/creators/MyCreatorSection";
 import { categoryLabel } from "@/components/preferences/ProfessionPicker";
 import { formatDate } from "@/lib/plans";
 
@@ -58,6 +59,7 @@ export default function MiniAppHome() {
 
       <CvDetails me={me} />
       <PlanCard me={me} />
+      <MyCreatorSection />
       <ShareAppCard />
 
       <Section title="Alerts">

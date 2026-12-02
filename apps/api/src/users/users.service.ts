@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { User } from "@ethio/db";
-import type { CvContact, MeDto, MeStats } from "@ethio/shared";
+import { creatorCodeFromParam, type CvContact, type MeDto, type MeStats } from "@ethio/shared";
 import { ENV, type Env } from "../config/config.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { effectivePlan, resolveLimits } from "../settings/plan";
@@ -33,10 +33,13 @@ export class UsersService {
       languageCode: tg.language_code ?? null,
       isPremiumTg: tg.is_premium ?? false,
     };
+    // A creator link (c_<code>) of an active creator: the account is theirs if it's created now.
+    const code = creatorCodeFromParam(opts.startParam);
+    const creator = code ? await this.prisma.creator.findFirst({ where: { code, status: "active" }, select: { id: true } }) : null;
     return this.prisma.user.upsert({
       where: { telegramId: BigInt(tg.id) },
-      // startParam is first-touch attribution: only set on create.
-      create: { telegramId: BigInt(tg.id), ...profile, startParam: opts.startParam?.slice(0, 64) ?? null, lastSeenAt: new Date() },
+      // startParam and creatorId are first-touch attribution: only set on create, so existing users never switch.
+      create: { telegramId: BigInt(tg.id), ...profile, startParam: opts.startParam?.slice(0, 64) ?? null, creatorId: creator?.id ?? null, lastSeenAt: new Date() },
       update: { ...profile, lastSeenAt: new Date(), botBlockedAt: null },
     });
   }
@@ -79,6 +82,7 @@ export class UsersService {
       alertsPaused: user.alertsPaused,
       onboarded: user.onboardedAt !== null,
       isAdmin: this.isAdmin(user),
+      isCreator: (await this.prisma.creator.count({ where: { userId: user.id } })) > 0,
       stats: await this.stats(user.id, now),
       cvContact: (user.cvContact as CvContact | null) ?? null,
     };

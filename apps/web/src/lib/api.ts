@@ -37,6 +37,12 @@ import type {
   BroadcastRequest,
   BroadcastResult,
   ShareAppKind,
+  AdminCreatorDetail,
+  AdminCreatorRow,
+  CreatorCreate,
+  CreatorPatch,
+  CreatorPayoutRequest,
+  MyCreatorDto,
 } from "@ethio/shared";
 import { API_URL } from "./config";
 
@@ -88,6 +94,7 @@ export const api = {
   setCvContact: (token: string, body: CvContact) => request<MeDto>("/me/cv-contact", { method: "PUT", token, body: JSON.stringify(body) }),
   updateMe: (token: string, body: { alertsPaused: boolean }) =>
     request<MeDto>("/me", { method: "PATCH", token, body: JSON.stringify(body) }),
+  myCreator: (token: string) => request<MyCreatorDto>("/me/creator", { token }),
   messaging: (token: string) => request<MessagingStatusDto>("/me/messaging", { token }),
   messagingAllowed: (token: string) => request<MessagingStatusDto>("/me/messaging/allowed", { method: "POST", token, body: "{}" }),
   preferences: (token: string) => request<PreferencesDto | null>("/me/preferences", { token }),
@@ -120,6 +127,14 @@ export const api = {
       request<AdminUserDetail>(`/admin/users/${id}/plan`, { method: "POST", token, body: JSON.stringify(body) }),
     broadcastAudience: (token: string, audience: BroadcastAudience) => request<BroadcastResult>(`/admin/broadcast/audience?audience=${audience}`, { token }),
     broadcast: (token: string, body: BroadcastRequest) => request<BroadcastResult>("/admin/broadcast", { method: "POST", token, body: JSON.stringify(body) }),
+    creators: (token: string) => request<AdminCreatorRow[]>("/admin/creators", { token }),
+    creator: (token: string, id: string) => request<AdminCreatorDetail>(`/admin/creators/${id}`, { token }),
+    createCreator: (token: string, body: CreatorCreate) =>
+      request<AdminCreatorDetail>("/admin/creators", { method: "POST", token, body: JSON.stringify(body) }),
+    updateCreator: (token: string, id: string, body: CreatorPatch) =>
+      request<AdminCreatorDetail>(`/admin/creators/${id}`, { method: "PATCH", token, body: JSON.stringify(body) }),
+    addCreatorPayout: (token: string, id: string, body: CreatorPayoutRequest) =>
+      request<AdminCreatorDetail>(`/admin/creators/${id}/payouts`, { method: "POST", token, body: JSON.stringify(body) }),
     addSource: (token: string, handle: string) => request<void>("/admin/sources", { method: "POST", token, body: JSON.stringify({ handle }) }),
   },
   cv: {

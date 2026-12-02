@@ -35,6 +35,7 @@ import {
   type CvPackId,
 } from "@ethio/shared";
 import { BotService } from "../bot/bot.service";
+import { CreatorsService } from "../creators/creators.service";
 import { CvService } from "../cv/cv.service";
 import { ENV, type Env } from "../config/config.module";
 import { PrismaService } from "../prisma/prisma.service";
@@ -68,6 +69,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     private readonly settings: SettingsService,
     private readonly bot: BotService,
     private readonly cvs: CvService,
+    private readonly creators: CreatorsService,
   ) {
     this.chapa = env.CHAPA_SECRET_KEY ? new ChapaClient(env.CHAPA_SECRET_KEY, env.CHAPA_BASE_URL) : null;
     if (!this.chapa) this.logger.warn("Chapa not configured (CHAPA_SECRET_KEY): payments disabled");
@@ -356,6 +358,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       await tx.user.update({ where: { id: user.id }, data: { plan: payment.plan, planExpiresAt: end } });
       // Touching preferences makes the worker re-run its backfill: premium jobs locked so far get sent.
       await tx.userPreferences.updateMany({ where: { userId: user.id }, data: { updatedAt: now } });
+      await this.creators.recordEarning(tx, payment, now);
       const updated = await tx.payment.update({
         where: { id: payment.id },
         data: { periodStart: start, periodEnd: end },
@@ -386,6 +389,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: "pending" }, data: { status: "paid", paidAt: now } });
       if (claimed.count === 0) return null;
       await tx.user.update({ where: { id: payment.userId }, data: { cvNewCredits: { increment: pack.newCvs }, cvTailorCredits: { increment: pack.tailored } } });
+      await this.creators.recordEarning(tx, payment, now);
       let unlockedCv: string | null = null;
       if (payment.cvDocumentId) {
         const cv = await tx.cvDocument.findFirst({ where: { id: payment.cvDocumentId, userId: payment.userId, charge: "locked", deletedAt: null } });
@@ -425,6 +429,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
           data: { charge: "purchase", lockedProduct: null, unlockedAt: now },
         });
       }
+      await this.creators.recordEarning(tx, payment, now);
       return tx.payment.findUniqueOrThrow({ where: { id: payment.id } });
     });
     if (!updated) return (await this.prisma.payment.findUnique({ where: { id: payment.id } }))!;

@@ -49,6 +49,8 @@ export interface MeDto {
   alertsPaused: boolean;
   onboarded: boolean;
   isAdmin: boolean;
+  /** Has a creator link (Profile shows its stats). */
+  isCreator: boolean;
   stats: MeStats;
   /** Personal details for CVs, asked once in the CV flow; null until then. */
   cvContact: CvContact | null;
@@ -330,6 +332,7 @@ export interface AdminSettingsDto {
   planLimits: Record<Plan, PlanLimits>;
   cvPackPrices: Record<CvPackId, number>;
   unpaidCvCap: number;
+  creators: { earnMonths: number };
 }
 
 export const ADMIN_USER_PLAN_FILTERS = ["all", "free", "pro", "career", "expired"] as const;

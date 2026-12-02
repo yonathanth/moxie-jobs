@@ -45,6 +45,8 @@ export const settingsSchema = z.object({
   unpaidCvCap: z.number().int().min(0).max(20).default(2),
   /** Unpaid / volunteer roles: sent with a clear label, or excluded everywhere. */
   unpaidJobs: z.enum(["label", "exclude"]).default("label"),
+  /** Creator links: a referred person's payments earn the creator for this many months after they join (0 = forever). */
+  creators: z.object({ earnMonths: z.number().int().min(0).max(120).default(12) }).default({ earnMonths: 12 }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 

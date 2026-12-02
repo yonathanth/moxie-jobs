@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AdminGrantPlan, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
+import type { CreatorCreate, CreatorPatch, CreatorPayoutRequest, AdminGrantPlan, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
 import { api } from "@/lib/api";
 import { useSession } from "../miniapp/session";
 
@@ -121,4 +121,29 @@ export function useBroadcastAudience(audience: BroadcastAudience) {
 export function useBroadcast() {
   const { token } = useSession();
   return useMutation({ mutationFn: (body: BroadcastRequest) => api.admin.broadcast(token, body) });
+}
+
+export function useAdminCreators() {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["admin", "creators"], queryFn: () => api.admin.creators(token), staleTime: 15_000 });
+}
+
+export function useAdminCreator(id: string | null) {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["admin", "creator", id], queryFn: () => api.admin.creator(token, id!), enabled: !!id });
+}
+
+/** Create / edit / record a payout: each returns the creator's detail, which replaces the cached copy. */
+export function useCreatorActions() {
+  const { token } = useSession();
+  const qc = useQueryClient();
+  const done = (data: { id: string }) => {
+    qc.setQueryData(["admin", "creator", data.id], data);
+    void qc.invalidateQueries({ queryKey: ["admin", "creators"] });
+  };
+  return {
+    create: useMutation({ mutationFn: (body: CreatorCreate) => api.admin.createCreator(token, body), onSuccess: done }),
+    update: useMutation({ mutationFn: (a: { id: string; body: CreatorPatch }) => api.admin.updateCreator(token, a.id, a.body), onSuccess: done }),
+    payout: useMutation({ mutationFn: (a: { id: string; body: CreatorPayoutRequest }) => api.admin.addCreatorPayout(token, a.id, a.body), onSuccess: done }),
+  };
 }

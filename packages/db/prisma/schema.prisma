@@ -37,6 +37,9 @@ model User {
 
   // Deep-link payload of the first /start (e.g. "ref_abc", "src_facebook"), for attribution.
   startParam         String?
+  // The creator whose link brought them (set only when the account is created; never changes).
+  creatorId          String?
+  creator            Creator?  @relation("CreatorReferrals", fields: [creatorId], references: [id], onDelete: SetNull)
   onboardedAt        DateTime?
   // The one reminder sent to people who opened the bot but never finished setup.
   onboardingNudgedAt DateTime?
@@ -49,15 +52,18 @@ model User {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  preferences UserPreferences?
-  professions UserProfession[]
-  functions   UserFunction[]
-  payments    Payment[]
-  cvs         CvDocument[]
-  savedJobs   SavedJob[]
-  promoLogs   PromoLog[]
+  preferences    UserPreferences?
+  professions    UserProfession[]
+  functions      UserFunction[]
+  payments       Payment[]
+  cvs            CvDocument[]
+  savedJobs      SavedJob[]
+  promoLogs      PromoLog[]
+  // Set when this user is a creator (they see their link's stats in Profile).
+  creatorAccount Creator?         @relation("CreatorAccount")
 
   @@index([createdAt])
+  @@index([creatorId, createdAt])
 }
 
 model UserPreferences {
@@ -65,30 +71,30 @@ model UserPreferences {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // FieldOfStudy ids (validated by the API; arrays can't carry foreign keys).
-  fieldOfStudyIds String[]  @default([])
+  fieldOfStudyIds       String[]  @default([])
   // EducationLevel id from @ethio/shared, null = not given.
-  educationLevel  String?
+  educationLevel        String?
   // ExperienceBand id from @ethio/shared, null = not given.
-  experienceBand  String?
+  experienceBand        String?
   // City ids from @ethio/shared. Empty = anywhere in Ethiopia.
-  locationIds     String[]  @default([])
-  remoteOk        Boolean   @default(true)
+  locationIds           String[]  @default([])
+  remoteOk              Boolean   @default(true)
   // EmploymentType ids. Empty = any.
-  employmentTypes String[]  @default([])
+  employmentTypes       String[]  @default([])
   // Optional, only used to skip jobs restricted to the other gender. null = not given.
-  gender          String?
+  gender                String?
   // Opt-in: also send jobs located abroad (e.g. Gulf, MoLS foreign employment).
-  overseasOk      Boolean   @default(false)
+  overseasOk            Boolean   @default(false)
   // Optional expected monthly salary (ETB). Only jobs that STATE a pay below salaryMin are skipped.
-  salaryMin       Int?
-  salaryMax       Int?
+  salaryMin             Int?
+  salaryMax             Int?
   // Last daily summary sent (free plan: held-back matches); one per day.
-  lastBatchAt     DateTime?
+  lastBatchAt           DateTime?
   // Roles skipped inside a followed whole category ("all of Accounting except Cashier"). Profession ids.
-  excludedProfessionIds String[] @default([])
+  excludedProfessionIds String[]  @default([])
   // When the worker last finished matching these preferences (the backfill). Behind updatedAt = still matching.
   // Written with raw SQL so it doesn't bump updatedAt.
-  matchedAt       DateTime?
+  matchedAt             DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -276,27 +282,28 @@ model Job {
 
 /// A plan or CV pack purchase. Chapa direct charge: `providerTxnId` = Chapa's reference, `paymentVia` = the method slug (telebirr, cbebirr…), merchant_reference = "gj" + 18 hex of `id`. Old rows: provider "santimpay".
 model Payment {
-  id            String    @id @default(uuid())
-  userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan          String // pro | career
-  period        String // week | month | quarter
-  amount        Int // ETB
-  currency      String    @default("ETB")
+  id             String          @id @default(uuid())
+  userId         String
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan           String // pro | career
+  period         String // week | month | quarter
+  amount         Int // ETB
+  currency       String          @default("ETB")
   // pending | paid | failed | cancelled
-  status        String    @default("pending")
-  provider      String    @default("santimpay")
-  providerTxnId String?
+  status         String          @default("pending")
+  provider       String          @default("santimpay")
+  providerTxnId  String?
   // One-time CV purchases (cv_new | cv_tailor): the CV this payment unlocks.
-  cvDocumentId  String?
-  paymentVia    String? // e.g. Telebirr, CBE Birr
+  cvDocumentId   String?
+  paymentVia     String? // e.g. Telebirr, CBE Birr
   // When this payment's plan period runs (set on activation).
-  periodStart   DateTime?
-  periodEnd     DateTime?
-  error         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  paidAt        DateTime?
+  periodStart    DateTime?
+  periodEnd      DateTime?
+  error          String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  paidAt         DateTime?
+  creatorEarning CreatorEarning?
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
@@ -379,6 +386,68 @@ model ExtractionLog {
   createdAt    DateTime @default(now())
 
   @@index([createdAt])
+}
+
+// ─── Creators (referral links with a profit share) ────────────────────────
+
+/// A creator's link: t.me/<bot>?start=c_<code> (or ?startapp=c_<code>). People who join through
+/// it get User.creatorId; their payments earn the creator shareBps of what they paid.
+model Creator {
+  id        String   @id @default(uuid())
+  // Lowercase slug used in the link; never reused.
+  code      String   @unique
+  name      String
+  // Their own Gursha Jobs account, so they can see their stats in Profile.
+  userId    String?  @unique
+  user      User?    @relation("CreatorAccount", fields: [userId], references: [id], onDelete: SetNull)
+  // Profit share in basis points (2000 = 20%). A change applies to later payments only.
+  shareBps  Int
+  // active | paused (paused: the link still opens the bot, but new people aren't attributed).
+  status    String   @default("active")
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  referrals User[]           @relation("CreatorReferrals")
+  earnings  CreatorEarning[]
+  payouts   CreatorPayout[]
+}
+
+/// Ledger: one row per paid payment of a referred user, written in the transaction that marks
+/// the payment paid. Never edited (a reversal would be a negative row).
+model CreatorEarning {
+  id        String   @id @default(uuid())
+  creatorId String
+  creator   Creator  @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  // One earning per payment, so recording it twice is impossible.
+  paymentId String   @unique
+  payment   Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  userId    String
+  // What the user paid (ETB), the share at that moment, and the creator's cut (ETB, rounded down).
+  grossEtb  Int
+  shareBps  Int
+  amountEtb Int
+  createdAt DateTime @default(now())
+
+  @@index([creatorId, createdAt])
+}
+
+/// Money sent to a creator. Owed = sum(earnings) - sum(payouts).
+model CreatorPayout {
+  id        String   @id @default(uuid())
+  creatorId String
+  creator   Creator  @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  amountEtb Int
+  // e.g. telebirr, CBE transfer
+  method    String?
+  reference String?
+  note      String?
+  // The admin (User.id) who recorded it.
+  paidById  String
+  paidAt    DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@index([creatorId, paidAt])
 }
 
 // ─── Platform ─────────────────────────────────────────────────────────────
