@@ -1,6 +1,7 @@
 "use client";
 
-import { BellOff, Ban, Crown, Search, X } from "lucide-react";
+import { Activity, BellOff, Ban, Crown, ExternalLink, Eye, LogIn, Search, X, type LucideIcon } from "lucide-react";
+import { Portal } from "@/components/Portal";
 import { useEffect, useRef, useState } from "react";
 import { RowsSkeleton } from "@/components/skeletons";
 import { PLAN_NAME, PLAN_RANK, type AdminUserDetail, type AdminUserPlanFilter, type AdminUserRow, type AdminUserStatusFilter } from "@ethio/shared";
@@ -20,6 +21,8 @@ const PLAN_CHIPS: [AdminUserPlanFilter, string][] = [
 ];
 const STATUS_CHIPS: [AdminUserStatusFilter, string][] = [
   ["all", "Any status"],
+  ["active_today", "Active today"],
+  ["active_7d", "Active this week"],
   ["set_up", "Set up"],
   ["not_set_up", "Not set up"],
   ["paused", "Paused"],
@@ -138,7 +141,11 @@ function UserRow({ u, onOpen }: { u: AdminUserRow; onOpen: () => void }) {
             {u.alertsPaused && <BellOff className="size-3.5 shrink-0 text-hint" aria-label="Alerts paused" />}
           </div>
           <p className="truncate text-[12px] text-hint">
-            {[u.username ? `@${u.username}` : null, u.onboarded ? `${u.alerts7d} alerts this week` : "Not set up", `joined ${postedAgo(u.createdAt).toLowerCase()}`]
+            {[
+              u.username ? `@${u.username}` : null,
+              u.onboarded ? `${u.alerts7d} alerts this week` : "Not set up",
+              u.lastSeenAt ? `seen ${postedAgo(u.lastSeenAt).toLowerCase()}` : `joined ${postedAgo(u.createdAt).toLowerCase()}`,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -151,7 +158,17 @@ function UserRow({ u, onOpen }: { u: AdminUserRow; onOpen: () => void }) {
 
 function UserSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const user = useAdminUser(id);
+  // Lock the page behind the sheet while it is open.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+  // In a Portal: the page wrapper animates (a transform), which would pin a fixed sheet to the bottom of the page instead of the screen.
   return (
+    <Portal>
     <div className="fixed inset-0 z-40 flex items-end justify-center" role="dialog" aria-modal="true" aria-label="User">
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/40" />
       <div className="relative flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-3xl bg-surface animate-fade-up">
@@ -172,6 +189,7 @@ function UserSheet({ id, onClose }: { id: string; onClose: () => void }) {
         </div>
       </div>
     </div>
+    </Portal>
   );
 }
 
@@ -181,8 +199,11 @@ function UserDetail({ u }: { u: AdminUserDetail }) {
     ["Joined", `${formatDate(u.createdAt)}${u.startParam ? ` · via "${u.startParam}"` : ""}`],
     ["Last seen", u.lastSeenAt ? postedAgo(u.lastSeenAt) : "Never"],
     ["Status", [u.onboarded ? "Set up" : "Not set up", u.alertsPaused ? "alerts paused" : null, u.blocked ? "blocked the bot" : null].filter(Boolean).join(", ")],
-    ["Alerts", `${u.stats.alertsTotal} sent (${u.alerts7d} this week) · ${u.stats.clicksTotal} apply clicks · ${u.stats.lockedTotal} premium held back`],
+    ["Active", `${u.stats.activeDays30} of the last 30 days`],
+    ["Alerts", `${u.stats.alertsTotal} sent (${u.alerts7d} this week) · ${u.stats.lockedTotal} premium held back`],
+    ["Saved jobs", String(u.stats.savedJobs)],
   ];
+  const cv = u.stats.cvs;
   const prefs: [string, string[] | string | null][] = u.preferences
     ? [
         ["Professions", u.preferences.professions],
@@ -199,6 +220,12 @@ function UserDetail({ u }: { u: AdminUserDetail }) {
       <div className="flex items-center gap-2">
         <PlanBadge u={u} />
         {u.planExpiresAt && <span className="text-[13px] text-hint">until {formatDate(u.planExpiresAt)}</span>}
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <MiniStat label="Job views" value={u.stats.jobViews} sub={`${u.stats.jobViews7d} this week`} />
+        <MiniStat label="Source clicks" value={u.stats.sourceClicks} sub={`${u.stats.sourceClickJobs} ${u.stats.sourceClickJobs === 1 ? "job" : "jobs"}`} />
+        <MiniStat label="CVs made" value={cv.total} sub={cv.locked ? `${cv.locked} locked` : cv.deleted ? `${cv.deleted} deleted` : "all unlocked"} />
       </div>
 
       <dl className="flex flex-col divide-y divide-separator-subtle">
@@ -223,6 +250,56 @@ function UserDetail({ u }: { u: AdminUserDetail }) {
           </dl>
         </section>
       )}
+
+      <section>
+        <h3 className="mb-1 text-[13px] font-semibold text-hint">CVs</h3>
+        {cv.total === 0 ? (
+          <p className="text-[14px] text-hint">None yet.</p>
+        ) : (
+          <>
+            <p className="pb-1 text-[13px] text-hint">
+              {cv.created} created · {cv.improved} improved · {cv.tailored} tailored to a job
+              {cv.deleted ? ` · ${cv.deleted} deleted` : ""}
+            </p>
+            <ul className="flex flex-col divide-y divide-separator-subtle">
+              {u.recentCvs.map((c) => (
+                <li key={c.id} className="flex items-center justify-between gap-3 py-2 text-[14px]">
+                  <span className="min-w-0">
+                    <span className={cx("block truncate", c.deleted && "text-hint line-through")}>{c.title}</span>
+                    <span className="block truncate text-[12px] text-hint">
+                      {[FLOW_LABEL[c.flow] ?? c.flow, c.jobTitle ? `for ${c.jobTitle}` : null, CHARGE_LABEL[c.charge] ?? c.charge].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[12px] text-hint">{formatDate(c.createdAt)}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      <section>
+        <h3 className="mb-1 text-[13px] font-semibold text-hint">Recent activity</h3>
+        {u.recentActivity.length === 0 ? (
+          <p className="text-[14px] text-hint">Nothing recorded yet.</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-separator-subtle">
+            {u.recentActivity.map((e, i) => {
+              const { icon: Icon, label } = EVENT_LABEL[e.kind] ?? { icon: Activity, label: e.kind };
+              return (
+                <li key={i} className="flex items-center gap-3 py-2 text-[14px]">
+                  <Icon className="size-4 shrink-0 text-hint" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {label}
+                    {e.jobId && <span className="text-hint"> · {e.jobTitle ?? "removed job"}</span>}
+                  </span>
+                  <span className="shrink-0 text-[12px] text-hint">{postedAgo(e.at)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       <PlanActions u={u} />
 
@@ -252,6 +329,31 @@ function UserDetail({ u }: { u: AdminUserDetail }) {
           </ul>
         )}
       </section>
+    </div>
+  );
+}
+
+const FLOW_LABEL: Record<string, string> = { create: "Created", improve: "Improved", tailor: "Tailored" };
+const CHARGE_LABEL: Record<string, string> = {
+  free_base: "free first CV",
+  taster: "free tailoring",
+  plan: "plan",
+  credit: "pack credit",
+  purchase: "bought",
+  locked: "locked",
+};
+const EVENT_LABEL: Record<string, { icon: LucideIcon; label: string }> = {
+  app_open: { icon: LogIn, label: "Opened the app" },
+  job_view: { icon: Eye, label: "Viewed a job" },
+  source_click: { icon: ExternalLink, label: "Opened the source" },
+};
+
+function MiniStat({ label, value, sub }: { label: string; value: number; sub: string }) {
+  return (
+    <div className="rounded-xl border border-separator-subtle bg-pill/40 px-3 py-2.5">
+      <p className="text-[11px] font-medium text-hint">{label}</p>
+      <p className="text-lg font-bold tracking-tight">{value.toLocaleString("en-US")}</p>
+      <p className="truncate text-[11px] text-hint">{sub}</p>
     </div>
   );
 }

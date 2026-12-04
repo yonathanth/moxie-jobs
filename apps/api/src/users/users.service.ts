@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { User } from "@ethio/db";
-import { creatorCodeFromParam, type CvContact, type MeDto, type MeStats } from "@ethio/shared";
+import { creatorCodeFromParam, type UserEventKind, type CvContact, type MeDto, type MeStats } from "@ethio/shared";
 import { ENV, type Env } from "../config/config.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { effectivePlan, resolveLimits } from "../settings/plan";
@@ -42,6 +42,26 @@ export class UsersService {
       create: { telegramId: BigInt(tg.id), ...profile, startParam: opts.startParam?.slice(0, 64) ?? null, creatorId: creator?.id ?? null, lastSeenAt: new Date() },
       update: { ...profile, lastSeenAt: new Date(), botBlockedAt: null },
     });
+  }
+
+  /**
+   * Activity for Admin → Analytics. app_open: at most one per 30 min; job_view: at most one per job per 10 min;
+   * source_click: every press. Never throws (tracking must not break the app).
+   */
+  async recordEvent(userId: string, kind: UserEventKind, jobId?: string): Promise<void> {
+    try {
+      const within = kind === "app_open" ? 30 * 60_000 : kind === "job_view" ? 10 * 60_000 : 0;
+      if (within) {
+        const recent = await this.prisma.userEvent.findFirst({
+          where: { userId, kind, jobId: jobId ?? null, createdAt: { gte: new Date(Date.now() - within) } },
+          select: { id: true },
+        });
+        if (recent) return;
+      }
+      await this.prisma.userEvent.create({ data: { userId, kind, jobId: jobId ?? null } });
+    } catch {
+      // ignore
+    }
   }
 
   findByTelegramId(telegramId: number | bigint) {

@@ -69,3 +69,23 @@ describe("adminLabel", () => {
     expect(adminLabel({ firstName: null, username: null, telegramId: BigInt(42) })).toBe("Telegram 42");
   });
 });
+
+import { eatDays } from "../src/admin/admin-analytics.service";
+import { eatDayStart } from "../src/admin/admin-users.service";
+
+describe("analytics days (Addis Ababa)", () => {
+  it("starts the day at 21:00 UTC the evening before", () => {
+    expect(eatDayStart(new Date("2026-12-04T10:00:00Z")).toISOString()).toBe("2026-12-03T21:00:00.000Z");
+    // 22:30 UTC is already the next day in Addis Ababa.
+    expect(eatDayStart(new Date("2026-12-04T22:30:00Z")).toISOString()).toBe("2026-12-04T21:00:00.000Z");
+  });
+  it("lists the range oldest first, ending today", () => {
+    expect(eatDays(new Date("2026-12-04T22:30:00Z"), 3)).toEqual(["2026-12-03", "2026-12-04", "2026-12-05"]);
+    expect(eatDays(new Date("2026-12-04T10:00:00Z"), 30)).toHaveLength(30);
+  });
+  it("filters active users by last seen", () => {
+    const now = new Date("2026-12-04T10:00:00Z");
+    expect(JSON.stringify(usersWhere({ plan: "all", status: "active_today" }, now))).toContain('"gte":"2026-12-03T21:00:00.000Z"');
+    expect(JSON.stringify(usersWhere({ plan: "all", status: "active_7d" }, now))).toContain('"gte":"2026-11-27T10:00:00.000Z"');
+  });
+});

@@ -272,7 +272,7 @@ export interface ResolveTermResponse {
 /* ---------- Admin (Telegram IDs in ADMIN_TELEGRAM_IDS) ---------- */
 
 export interface AdminOverviewDto {
-  users: { total: number; onboarded: number; paid: number; newThisWeek: number };
+  users: { total: number; onboarded: number; paid: number; newThisWeek: number; activeToday: number; cvsToday: number };
   jobs: { active: number; review: number; newToday: number };
   alertsToday: number;
   sources: { active: number; joinPending: number };
@@ -337,7 +337,7 @@ export interface AdminSettingsDto {
 
 export const ADMIN_USER_PLAN_FILTERS = ["all", "free", "pro", "career", "expired"] as const;
 export type AdminUserPlanFilter = (typeof ADMIN_USER_PLAN_FILTERS)[number];
-export const ADMIN_USER_STATUS_FILTERS = ["all", "set_up", "not_set_up", "paused", "blocked"] as const;
+export const ADMIN_USER_STATUS_FILTERS = ["all", "active_today", "active_7d", "set_up", "not_set_up", "paused", "blocked"] as const;
 export type AdminUserStatusFilter = (typeof ADMIN_USER_STATUS_FILTERS)[number];
 
 export interface AdminUserRow {
@@ -375,9 +375,75 @@ export interface AdminUserDetail extends AdminUserRow {
     experience: string | null;
     salary: string | null;
   } | null;
-  stats: { alertsTotal: number; clicksTotal: number; lockedTotal: number };
+  stats: {
+    alertsTotal: number;
+    lockedTotal: number;
+    /** Job pages opened in the Mini App (all time / last 7 days). */
+    jobViews: number;
+    jobViews7d: number;
+    /** "View on <source>" presses (all time) and how many different jobs. */
+    sourceClicks: number;
+    sourceClickJobs: number;
+    savedJobs: number;
+    /** Days (Addis Ababa) with any activity in the last 30 days. */
+    activeDays30: number;
+    /** CVs made (deleted ones included: they still count). */
+    cvs: { total: number; created: number; improved: number; tailored: number; locked: number; deleted: number };
+  };
+  /** Their latest CVs, newest first. */
+  recentCvs: { id: string; title: string; flow: string; charge: string; createdAt: string; deleted: boolean; jobTitle: string | null }[];
+  /** Latest Mini App activity, newest first. */
+  recentActivity: { kind: UserEventKind; at: string; jobId: string | null; jobTitle: string | null }[];
   /** Real payments and manual changes by admins (provider "admin", amount 0, status "granted" | "removed"). */
   payments: { id: string; plan: string; period: string; amount: number; status: string; createdAt: string; paidAt: string | null; byAdmin: string | null }[];
+}
+
+/** Mini App activity we record (`UserEvent.kind`). */
+export const USER_EVENT_KINDS = ["app_open", "job_view", "source_click"] as const;
+export type UserEventKind = (typeof USER_EVENT_KINDS)[number];
+
+export const ANALYTICS_RANGES = [7, 30, 90] as const;
+export type AnalyticsRange = (typeof ANALYTICS_RANGES)[number];
+
+/** One day (Addis Ababa) of Admin → Analytics. */
+export interface AnalyticsDay {
+  /** YYYY-MM-DD in Addis Ababa. */
+  day: string;
+  newUsers: number;
+  setUp: number;
+  /** Distinct people who opened the Mini App or used the bot (recorded opens). */
+  activeUsers: number;
+  jobViews: number;
+  sourceClicks: number;
+  alerts: number;
+  cvs: number;
+  /** ETB from paid payments. */
+  revenue: number;
+}
+
+export interface AdminAnalyticsDto {
+  days: AnalyticsRange;
+  /** Since when Mini App activity (opens, job views, source clicks) is recorded; null = nothing yet. */
+  trackingSince: string | null;
+  active: { today: number; yesterday: number; d7: number; d30: number };
+  users: { total: number; newToday: number; newInRange: number; setUp: number; blocked: number; paused: number; paidActive: number };
+  engagement: { jobViews: number; jobViewers: number; sourceClicks: number; sourceClickers: number; alerts: number; alertsToday: number; savedJobs: number };
+  cvs: {
+    total: number;
+    today: number;
+    inRange: number;
+    /** People who ever made a CV. */
+    makers: number;
+    makersInRange: number;
+    byFlow: { create: number; improve: number; tailor: number };
+    /** In range, by how it was paid for: free_base | taster | plan | credit | purchase | locked. */
+    byCharge: Record<string, number>;
+  };
+  revenue: { inRange: number; plans: number; packs: number; payments: number; payers: number };
+  /** People who joined in the range, and how far they got. */
+  funnel: { joined: number; setUp: number; viewedJob: number; clickedSource: number; madeCv: number; paid: number };
+  series: AnalyticsDay[];
+  topJobs: { id: string; title: string; company: string | null; views: number; clicks: number }[];
 }
 
 export interface AdminGrantPlan {

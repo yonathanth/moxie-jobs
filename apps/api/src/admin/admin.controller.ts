@@ -2,6 +2,9 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put
 import { z } from "zod";
 import {
   ADMIN_USER_PLAN_FILTERS,
+  ANALYTICS_RANGES,
+  type AdminAnalyticsDto,
+  type AnalyticsRange,
   BROADCAST_AUDIENCES,
   BROADCAST_KINDS,
   type BroadcastResult,
@@ -19,6 +22,7 @@ import { AuthGuard, CurrentUser } from "../auth/auth.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { AdminGuard } from "./admin.guard";
 import { approveSchema, settingsUpdateSchema, sourceCreateSchema, sourcePatchSchema } from "./admin.rules";
+import { AdminAnalyticsService } from "./admin-analytics.service";
 import { AdminBroadcastService } from "./admin-broadcast.service";
 import { AdminUsersService } from "./admin-users.service";
 import { AdminService } from "./admin.service";
@@ -33,6 +37,12 @@ const usersQuerySchema = z.object({
 const broadcastSchema = z
   .object({ kind: z.enum(BROADCAST_KINDS), audience: z.enum(BROADCAST_AUDIENCES), jobId: z.uuid().optional(), test: z.boolean().optional() })
   .strict();
+const analyticsSchema = z.object({
+  days: z.coerce
+    .number()
+    .refine((n): n is AnalyticsRange => (ANALYTICS_RANGES as readonly number[]).includes(n), "days must be 7, 30 or 90")
+    .default(30),
+});
 const audienceSchema = z.object({ audience: z.enum(BROADCAST_AUDIENCES) });
 const grantSchema = z.object({ plan: z.enum(PLANS), days: z.number().int().min(1).max(366).optional() }).strict();
 
@@ -44,7 +54,14 @@ export class AdminController {
     private readonly admin: AdminService,
     private readonly users: AdminUsersService,
     private readonly broadcast: AdminBroadcastService,
+    private readonly analyticsService: AdminAnalyticsService,
   ) {}
+
+  /** Activity, CVs, revenue and the sign-up funnel over 7 / 30 / 90 days. */
+  @Get("analytics")
+  analytics(@Query(new ZodValidationPipe(analyticsSchema)) q: z.infer<typeof analyticsSchema>): Promise<AdminAnalyticsDto> {
+    return this.analyticsService.analytics(q.days as AnalyticsRange);
+  }
 
   /** How many people a broadcast would reach. */
   @Get("broadcast/audience")

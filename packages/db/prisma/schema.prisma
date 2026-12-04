@@ -59,6 +59,7 @@ model User {
   cvs            CvDocument[]
   savedJobs      SavedJob[]
   promoLogs      PromoLog[]
+  events         UserEvent[]
   // Set when this user is a creator (they see their link's stats in Profile).
   creatorAccount Creator?         @relation("CreatorAccount")
 
@@ -350,6 +351,22 @@ model SavedJob {
   @@id([userId, jobId])
   @@index([userId, createdAt])
   @@index([jobId])
+}
+
+/// What people do in the Mini App, for Admin → Analytics and the user page:
+/// app_open (a sign-in, at most one per 30 min), job_view (a job page opened),
+/// source_click ("View on <source>" pressed on a job page).
+model UserEvent {
+  id        String   @id @default(uuid())
+  userId    String
+  kind      String
+  jobId     String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([kind, createdAt])
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 model Delivery {

@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Patch, Put, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Patch, Post, Put, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import type { User } from "@ethio/db";
-import type { MeDto } from "@ethio/shared";
+import { USER_EVENT_KINDS, type MeDto } from "@ethio/shared";
 import { AuthGuard, CurrentUser } from "../auth/auth.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { UsersService } from "./users.service";
@@ -25,6 +25,8 @@ const cvContactSchema = z
   })
   .strict();
 
+const eventSchema = z.object({ kind: z.enum(USER_EVENT_KINDS).exclude(["app_open"]), jobId: z.uuid().optional() }).strict();
+
 @Controller("me")
 @UseGuards(AuthGuard)
 export class MeController {
@@ -33,6 +35,13 @@ export class MeController {
   @Get()
   me(@CurrentUser() user: User): Promise<MeDto> {
     return this.users.toMe(user);
+  }
+
+  /** Mini App activity (job page opened, "View on <source>" pressed), for Admin → Analytics. */
+  @Post("events")
+  @HttpCode(204)
+  async event(@CurrentUser() user: User, @Body(new ZodValidationPipe(eventSchema)) body: z.infer<typeof eventSchema>): Promise<void> {
+    await this.users.recordEvent(user.id, body.kind, body.jobId);
   }
 
   @Patch()

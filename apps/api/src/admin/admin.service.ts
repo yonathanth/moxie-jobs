@@ -32,7 +32,7 @@ export class AdminService {
     const now = new Date();
     const eat = new Date(now.getTime() + 3 * 3_600_000);
     const dayStart = new Date(Date.UTC(eat.getUTCFullYear(), eat.getUTCMonth(), eat.getUTCDate()) - 3 * 3_600_000);
-    const [total, onboarded, paid, newThisWeek, active, review, newToday, alertsToday, sourcesActive, joinPending, revenue, settings] =
+    const [total, onboarded, paid, newThisWeek, active, review, newToday, alertsToday, sourcesActive, joinPending, revenue, settings, activeToday, cvsToday] =
       await Promise.all([
         this.prisma.user.count(),
         this.prisma.user.count({ where: { onboardedAt: { not: null } } }),
@@ -46,9 +46,11 @@ export class AdminService {
         this.prisma.source.count({ where: { isActive: true, kind: "telegram", tgChannelId: null, handle: { not: null } } }),
         this.prisma.payment.aggregate({ _sum: { amount: true }, where: { status: "paid", paidAt: { gte: new Date(now.getTime() - 30 * DAY) } } }),
         this.settings.get(),
+        this.prisma.user.count({ where: { lastSeenAt: { gte: dayStart } } }),
+        this.prisma.cvDocument.count({ where: { createdAt: { gte: dayStart } } }),
       ]);
     return {
-      users: { total, onboarded, paid, newThisWeek },
+      users: { total, onboarded, paid, newThisWeek, activeToday, cvsToday },
       jobs: { active, review, newToday },
       alertsToday,
       sources: { active: sourcesActive, joinPending },

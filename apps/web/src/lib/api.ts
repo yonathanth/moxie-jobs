@@ -1,4 +1,7 @@
 import type {
+  AdminAnalyticsDto,
+  AnalyticsRange,
+  UserEventKind,
   CvContact,
   MessagingStatusDto,
   PackCheckoutRequest,
@@ -89,6 +92,9 @@ export const api = {
   resolveTerm: (token: string, body: ResolveTermRequest) =>
     request<ResolveTermResponse>("/taxonomy/resolve", { method: "POST", token, body: JSON.stringify(body) }),
   me: (token: string) => request<MeDto>("/me", { token }),
+  /** Activity for Admin → Analytics. keepalive: it still goes out when the page closes (e.g. opening the source). */
+  track: (token: string, kind: Exclude<UserEventKind, "app_open">, jobId?: string) =>
+    request<void>("/me/events", { method: "POST", token, keepalive: true, body: JSON.stringify({ kind, jobId }) }),
   prepareAppShare: (token: string, kind: ShareAppKind) => request<{ id: string }>("/share/app", { method: "POST", token, body: JSON.stringify({ kind }) }),
   prepareJobShare: (token: string, jobId: string) => request<{ id: string }>(`/jobs/${jobId}/share`, { method: "POST", token }),
   setCvContact: (token: string, body: CvContact) => request<MeDto>("/me/cv-contact", { method: "PUT", token, body: JSON.stringify(body) }),
@@ -111,6 +117,7 @@ export const api = {
     request<{ saved: boolean }>(`/jobs/${id}/save`, { method: saved ? "PUT" : "DELETE", token }),
   admin: {
     overview: (token: string) => request<AdminOverviewDto>("/admin/overview", { token }),
+    analytics: (token: string, days: AnalyticsRange) => request<AdminAnalyticsDto>(`/admin/analytics?days=${days}`, { token }),
     review: (token: string, cursor?: string) => request<ReviewPage>(`/admin/review${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { token }),
     approve: (token: string, id: string, body: { professionId?: string; functionId?: string }) =>
       request<void>(`/admin/review/${id}/approve`, { method: "POST", token, body: JSON.stringify(body) }),

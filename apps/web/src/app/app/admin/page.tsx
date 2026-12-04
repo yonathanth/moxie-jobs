@@ -1,7 +1,7 @@
 "use client";
 
 import { RowsSkeleton } from "@/components/skeletons";
-import { ChevronRight, CreditCard, Handshake, Inbox, Megaphone, Radio, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
+import { ChartColumn, ChevronRight, CreditCard, Handshake, Inbox, Megaphone, Radio, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useAdminOverview } from "@/components/admin/hooks";
 import { AdminShell } from "@/components/admin/AdminShell";
@@ -20,12 +20,14 @@ export default function AdminHome() {
         <>
           <div className="mt-5 grid grid-cols-2 gap-3">
             <Stat label="Users" value={o.data.users.total} sub={`${o.data.users.onboarded} set up · +${o.data.users.newThisWeek} this week`} />
+            <Stat label="Active today" value={o.data.users.activeToday} sub={`${o.data.users.cvsToday} CVs made today`} />
             <Stat label="Paying" value={o.data.users.paid} sub={`${formatBirr(o.data.revenue30d)} in 30 days`} />
             <Stat label="Open jobs" value={o.data.jobs.active} sub={`${o.data.jobs.newToday} new today`} />
             <Stat label="Alerts today" value={o.data.alertsToday} sub={o.data.beta ? "Beta: everyone is Pro" : "Beta is off"} />
           </div>
 
           <div className="mt-5 flex flex-col gap-3">
+            <NavCard href="/app/admin/analytics" icon={ChartColumn} title="Analytics" body="Active people, job views, source clicks, CVs, revenue" />
             <NavCard href="/app/admin/users" icon={Users} title="Users" body={`${o.data.users.total} people · ${o.data.users.paid} paying`} />
             <NavCard
               href="/app/admin/review"

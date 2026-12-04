@@ -37,6 +37,7 @@ export class AuthController {
       throw err;
     }
     const user = await this.users.upsertFromTelegram(verified.user, { startParam: verified.startParam });
+    void this.users.recordEvent(user.id, "app_open");
     return { ...this.tokens.sign(user.id), me: await this.users.toMe(user) };
   }
 

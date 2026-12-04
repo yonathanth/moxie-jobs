@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CreatorCreate, CreatorPatch, CreatorPayoutRequest, AdminGrantPlan, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
+import type { AnalyticsRange, CreatorCreate, CreatorPatch, CreatorPayoutRequest, AdminGrantPlan, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
 import { api } from "@/lib/api";
 import { useSession } from "../miniapp/session";
 
@@ -10,6 +10,11 @@ import { useSession } from "../miniapp/session";
 export function useAdminOverview() {
   const { token } = useSession();
   return useQuery({ queryKey: ["admin", "overview"], queryFn: () => api.admin.overview(token), staleTime: 15_000 });
+}
+
+export function useAdminAnalytics(days: AnalyticsRange) {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["admin", "analytics", days], queryFn: () => api.admin.analytics(token, days), staleTime: 30_000, placeholderData: (prev) => prev });
 }
 
 export function useReviewQueue() {

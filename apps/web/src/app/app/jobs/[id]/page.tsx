@@ -5,7 +5,7 @@ import { ArrowRight, Briefcase, Check, Clock, ExternalLink, FileText, Graduation
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { TailorCvModal } from "@/components/cv/TailorCvModal";
 import { useCvList } from "@/components/cv/hooks";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { ScreenSkeleton } from "@/components/skeletons";
 import type { JobCardDto } from "@ethio/shared";
 import { SaveButton, ShareButton } from "@/components/jobs/JobActions";
@@ -14,6 +14,7 @@ import { useBackButton, useJob } from "@/components/miniapp/hooks";
 import { usePaywall } from "@/components/paywall";
 import { Badge, Button, Card, CenteredMessage, Dialog, IconTile, StickyFooter } from "@/components/ui";
 import { useSession } from "@/components/miniapp/session";
+import { api } from "@/lib/api";
 import { formatDate } from "@/lib/plans";
 import { haptic, openExternal } from "@/lib/telegram";
 
@@ -54,7 +55,13 @@ function JobDetail() {
 
 function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
   const paywall = usePaywall();
+  const { token } = useSession();
   const [cvHighlight] = useState(wantsCv);
+
+  // Activity for Admin → Analytics (the API keeps one view per job per 10 min).
+  useEffect(() => {
+    if (token) api.track(token, "job_view", job.id).catch(() => undefined);
+  }, [token, job.id]);
 
   // "Get a custom-made CV for this job": the same modal as on the CV tab. ?cv=1 (from the bot) opens it right away.
   const cvList = useCvList();
@@ -185,6 +192,7 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
             variant={closed ? "secondary" : "primary"}
             onClick={() => {
               haptic.select();
+              if (token) api.track(token, "source_click", job.id).catch(() => undefined);
               openExternal(sourceUrl);
             }}
           >

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import type { Prisma, User } from "@ethio/db";
+import { Prisma, type User } from "@ethio/db";
 import {
   CITIES,
   EXPERIENCE_BANDS,
@@ -11,6 +11,7 @@ import {
   type AdminUserRow,
   type AdminUsersPage,
   type AdminUserStatusFilter,
+  type UserEventKind,
 } from "@ethio/shared";
 import { BotService } from "../bot/bot.service";
 import { decodeCursor, encodeCursor } from "../jobs/jobs.mapper";
@@ -20,6 +21,13 @@ import { TaxonomyService } from "../taxonomy/taxonomy.service";
 
 const DAY = 24 * 3_600_000;
 const PAID = ["pro", "career"];
+const EAT = 3 * 3_600_000;
+
+/** Midnight in Addis Ababa (UTC+3, no DST) of the day `now` is in, as a UTC instant. */
+export function eatDayStart(now: Date): Date {
+  const eat = new Date(now.getTime() + EAT);
+  return new Date(Date.UTC(eat.getUTCFullYear(), eat.getUTCMonth(), eat.getUTCDate()) - EAT);
+}
 
 export interface UsersQuery {
   q?: string;
@@ -46,6 +54,12 @@ export function usersWhere(q: UsersQuery, now: Date): Prisma.UserWhereInput {
       break;
   }
   switch (q.status) {
+    case "active_today":
+      and.push({ lastSeenAt: { gte: eatDayStart(now) } });
+      break;
+    case "active_7d":
+      and.push({ lastSeenAt: { gte: new Date(now.getTime() - 7 * DAY) } });
+      break;
     case "set_up":
       and.push({ onboardedAt: { not: null } });
       break;
@@ -143,13 +157,31 @@ export class AdminUsersService {
       include: { preferences: true, professions: { orderBy: { sortOrder: "asc" } }, functions: true, payments: { orderBy: { createdAt: "desc" }, take: 20 } },
     });
     if (!u) throw new NotFoundException("User not found");
-    const [alertsTotal, clicksTotal, lockedTotal, alerts7d, t] = await Promise.all([
+    const weekAgo = new Date(now.getTime() - 7 * DAY);
+    const [alertsTotal, lockedTotal, alerts7d, t, jobViews, jobViews7d, sourceClicks, sourceClickJobs, savedJobs, activeDays, cvRows, events] = await Promise.all([
       this.prisma.delivery.count({ where: { userId: id, status: "sent" } }),
-      this.prisma.delivery.count({ where: { userId: id, clickedAt: { not: null } } }),
       this.prisma.delivery.count({ where: { userId: id, status: { in: ["locked", "teased"] } } }),
-      this.prisma.delivery.count({ where: { userId: id, status: "sent", sentAt: { gte: new Date(now.getTime() - 7 * DAY) } } }),
+      this.prisma.delivery.count({ where: { userId: id, status: "sent", sentAt: { gte: weekAgo } } }),
       this.taxonomy.get(),
+      this.prisma.userEvent.count({ where: { userId: id, kind: "job_view" } }),
+      this.prisma.userEvent.count({ where: { userId: id, kind: "job_view", createdAt: { gte: weekAgo } } }),
+      this.prisma.userEvent.count({ where: { userId: id, kind: "source_click" } }),
+      this.prisma.userEvent.groupBy({ by: ["jobId"], where: { userId: id, kind: "source_click" } }).then((g) => g.length),
+      this.prisma.savedJob.count({ where: { userId: id } }),
+      this.prisma.$queryRaw<{ n: bigint }[]>(Prisma.sql`
+        SELECT COUNT(DISTINCT ("createdAt" + interval '3 hours')::date) AS n FROM "UserEvent"
+        WHERE "userId" = ${id} AND "createdAt" >= ${new Date(now.getTime() - 30 * DAY)}`),
+      this.prisma.cvDocument.findMany({
+        where: { userId: id },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, title: true, flow: true, charge: true, unlockedAt: true, createdAt: true, deletedAt: true, jobId: true },
+      }),
+      this.prisma.userEvent.findMany({ where: { userId: id }, orderBy: { createdAt: "desc" }, take: 15 }),
     ]);
+    const jobIds = [...new Set([...cvRows.slice(0, 10).map((c) => c.jobId), ...events.map((e) => e.jobId)].filter((x): x is string => !!x))];
+    const jobs = jobIds.length ? await this.prisma.job.findMany({ where: { id: { in: jobIds } }, select: { id: true, title: true } }) : [];
+    const jobTitle = new Map(jobs.map((j) => [j.id, j.title]));
+    const flowCount = (f: string) => cvRows.filter((c) => c.flow === f).length;
     const professionName = new Map(t.functions.flatMap((f) => f.professions).map((p) => [p.id, p.name]));
     const functionName = new Map(t.functions.map((f) => [f.id, f.name]));
     const fieldName = new Map(t.fieldsOfStudy.map((f) => [f.id, f.name]));
@@ -172,7 +204,39 @@ export class AdminUsersService {
             salary,
           }
         : null,
-      stats: { alertsTotal, clicksTotal, lockedTotal },
+      stats: {
+        alertsTotal,
+        lockedTotal,
+        jobViews,
+        jobViews7d,
+        sourceClicks,
+        sourceClickJobs,
+        savedJobs,
+        activeDays30: Number(activeDays[0]?.n ?? 0),
+        cvs: {
+          total: cvRows.length,
+          created: flowCount("create"),
+          improved: flowCount("improve"),
+          tailored: flowCount("tailor"),
+          locked: cvRows.filter((c) => c.charge === "locked" && !c.unlockedAt).length,
+          deleted: cvRows.filter((c) => c.deletedAt).length,
+        },
+      },
+      recentCvs: cvRows.slice(0, 10).map((c) => ({
+        id: c.id,
+        title: c.title,
+        flow: c.flow,
+        charge: c.charge === "locked" && c.unlockedAt ? "unlocked" : c.charge,
+        createdAt: c.createdAt.toISOString(),
+        deleted: c.deletedAt !== null,
+        jobTitle: c.jobId ? (jobTitle.get(c.jobId) ?? null) : null,
+      })),
+      recentActivity: events.map((e) => ({
+        kind: e.kind as UserEventKind,
+        at: e.createdAt.toISOString(),
+        jobId: e.jobId,
+        jobTitle: e.jobId ? (jobTitle.get(e.jobId) ?? null) : null,
+      })),
       payments: u.payments.map((x) => ({
         id: x.id,
         plan: x.plan,
