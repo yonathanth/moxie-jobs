@@ -11,3 +11,4 @@ export * from "./promos";
 export * from "./previews";
 export * from "./creators";
 export * from "./winback";
+export * from "./daily-picks";

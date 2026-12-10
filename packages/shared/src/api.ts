@@ -342,6 +342,7 @@ export interface AdminSettingsDto {
   creators: { earnMonths: number };
   welcomePaywall: { enabled: boolean; delaySeconds: number };
   winback: { enabled: boolean; delayMinutes: number };
+  dailyPicks: { enabled: boolean; hourEat: number };
 }
 
 export const ADMIN_USER_PLAN_FILTERS = ["all", "free", "pro", "career", "expired"] as const;

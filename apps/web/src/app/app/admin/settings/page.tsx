@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import { RowsSkeleton } from "@/components/skeletons";
 import type { AdminSettingsDto } from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { useAdminSettings, useSaveSettings } from "@/components/admin/hooks";
+import { useAdminSettings, useSaveSettings, useSendDailyPicks } from "@/components/admin/hooks";
 import { Button, Chip, ChipGroup, ErrorText, Section, StickyFooter, Toggle } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 
-type Draft = Pick<AdminSettingsDto, "betaAllPro" | "unpaidJobs" | "delivery" | "creators" | "welcomePaywall" | "winback">;
+type Draft = Pick<AdminSettingsDto, "betaAllPro" | "unpaidJobs" | "delivery" | "creators" | "welcomePaywall" | "winback" | "dailyPicks">;
 const toDraft = (s: AdminSettingsDto): Draft => ({
   betaAllPro: s.betaAllPro,
   unpaidJobs: s.unpaidJobs,
@@ -16,6 +16,7 @@ const toDraft = (s: AdminSettingsDto): Draft => ({
   creators: s.creators,
   welcomePaywall: s.welcomePaywall,
   winback: s.winback,
+  dailyPicks: s.dailyPicks,
 });
 
 export default function SettingsAdminPage() {
@@ -75,6 +76,22 @@ export default function SettingsAdminPage() {
           />
         </div>
         <p className="mt-3 text-[12px] text-hint">Not shown during the beta or to people who already pay.</p>
+      </Section>
+
+      <Section
+        title="Daily TikTok slides"
+        description="Every admin gets a slideshow of the best jobs from the last 24 hours (cover, NGO and international, open to many, high pay, closing slide) plus a caption to paste. Employers of NGO and international jobs and how to apply are never shown."
+      >
+        <Toggle
+          label="Send the daily slides"
+          description={draft.dailyPicks.enabled ? `On: every day at ${String(draft.dailyPicks.hourEat).padStart(2, "0")}:00 Addis time.` : "Off."}
+          checked={draft.dailyPicks.enabled}
+          onChange={(enabled) => set({ dailyPicks: { ...draft.dailyPicks, enabled } })}
+        />
+        <div className="mt-3">
+          <NumberField label="Hour (Addis time, 0 to 23)" value={draft.dailyPicks.hourEat} min={0} max={23} onChange={(hourEat) => set({ dailyPicks: { ...draft.dailyPicks, hourEat } })} />
+        </div>
+        <SendDailyPicksNow />
       </Section>
 
       <Section title="Failed payment message" description="A bot message after someone's payment fails, saying why, with a Try again button.">
@@ -187,5 +204,19 @@ function NumberField({ label, value, min, max, onChange }: { label: string; valu
         className="mt-1 h-10 w-full rounded-lg border border-separator px-3 text-[15px] text-text"
       />
     </label>
+  );
+}
+
+/** Today's slides to my chat now, to check them (doesn't count as the day's set). */
+function SendDailyPicksNow() {
+  const send = useSendDailyPicks();
+  return (
+    <div className="mt-4 flex flex-col gap-1.5">
+      <Button variant="secondary" loading={send.isPending} onClick={() => send.mutate(undefined, { onSuccess: () => haptic.success(), onError: () => haptic.error() })}>
+        Send me today&apos;s slides now
+      </Button>
+      {send.isSuccess && <p className="text-center text-[12px] text-hint">On its way: the bot sends them to your chat within a minute.</p>}
+      {send.error && <ErrorText>{send.error.message}</ErrorText>}
+    </div>
   );
 }

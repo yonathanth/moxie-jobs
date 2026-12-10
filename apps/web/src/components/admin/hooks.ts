@@ -208,3 +208,9 @@ export function useStopFeedback() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "feedback"] }),
   });
 }
+
+/** Daily TikTok slides: send today's set to me now (the worker sends it within a minute). */
+export function useSendDailyPicks() {
+  const { token } = useSession();
+  return useMutation({ mutationFn: () => api.admin.dailyPicksSend(token) });
+}

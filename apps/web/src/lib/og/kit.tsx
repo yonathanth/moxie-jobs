@@ -44,13 +44,18 @@ export const ICONS = {
 };
 
 async function fonts() {
-  const [regular, bold] = await Promise.all([
+  const [regular, bold, ethRegular, ethBold] = await Promise.all([
     readFile(join(process.cwd(), "src/assets/Geist-Regular.ttf")),
     readFile(join(process.cwd(), "src/assets/Geist-Bold.ttf")),
+    // Amharic (Ethiopic script) for the TikTok slides: Geist has no Ethiopic letters. Noto Sans Ethiopic, SIL OFL.
+    readFile(join(process.cwd(), "src/assets/NotoSansEthiopic-Regular.ttf")),
+    readFile(join(process.cwd(), "src/assets/NotoSansEthiopic-Bold.ttf")),
   ]);
   return [
     { name: "Geist", data: regular, weight: 400 as const, style: "normal" as const },
     { name: "Geist", data: bold, weight: 700 as const, style: "normal" as const },
+    { name: "Noto Sans Ethiopic", data: ethRegular, weight: 400 as const, style: "normal" as const },
+    { name: "Noto Sans Ethiopic", data: ethBold, weight: 700 as const, style: "normal" as const },
   ];
 }
 

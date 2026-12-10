@@ -55,6 +55,8 @@ export const settingsSchema = z.object({
   winback: z
     .object({ enabled: z.boolean().default(false), delayMinutes: z.number().int().min(5).max(120).default(10) })
     .default({ enabled: false, delayMinutes: 10 }),
+  /** Daily TikTok slides to every admin (worker `content/daily-picks.ts`): on/off and the hour (Addis Ababa). */
+  dailyPicks: z.object({ enabled: z.boolean().default(true), hourEat: z.number().int().min(0).max(23).default(16) }).default({ enabled: true, hourEat: 16 }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 

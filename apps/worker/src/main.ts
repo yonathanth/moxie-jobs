@@ -5,6 +5,7 @@ import { matchAndQueue } from "./delivery/matcher";
 import { Sender } from "./delivery/sender";
 import { OnboardingNudge } from "./delivery/nudge";
 import { WinBack } from "./delivery/winback";
+import { DailyPicks } from "./content/daily-picks";
 import { Promoter } from "./delivery/promo";
 import { MissedDigest } from "./delivery/digest";
 import { Extractor } from "./ai/extract";
@@ -37,6 +38,8 @@ async function main() {
   const nudge = new OnboardingNudge();
   // A message a few minutes after a failed checkout (Admin → Settings → Failed payment message).
   const winback = new WinBack();
+  // Daily TikTok slides to the admins (Admin → Settings → Daily TikTok slides).
+  const dailyPicks = new DailyPicks();
   // Free users: the jobs they missed yesterday, every morning.
   const digest = new MissedDigest();
   if (e.DELIVERY_ENABLED) {
@@ -44,6 +47,7 @@ async function main() {
     promoter.start();
     nudge.start();
     winback.start();
+    dailyPicks.start();
     digest.start();
   }
   else log.warn("delivery disabled (DELIVERY_ENABLED=false): jobs are matched but not sent");
@@ -104,6 +108,7 @@ async function main() {
     digest.stop();
     nudge.stop();
     winback.stop();
+    dailyPicks.stop();
     await sender.stop();
     await prisma.$disconnect();
     process.exit(0);

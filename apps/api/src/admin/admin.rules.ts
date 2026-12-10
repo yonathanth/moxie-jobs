@@ -56,6 +56,7 @@ export const settingsUpdateSchema = z
     creators: z.object({ earnMonths: z.number().int().min(0).max(120) }).strict(),
     welcomePaywall: z.object({ enabled: z.boolean(), delaySeconds: z.number().min(0).max(60) }).strict(),
     winback: z.object({ enabled: z.boolean(), delayMinutes: z.number().int().min(5).max(120) }).strict(),
+    dailyPicks: z.object({ enabled: z.boolean(), hourEat: z.number().int().min(0).max(23) }).strict(),
   })
   .partial()
   .strict();

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import type { Prisma } from "@ethio/db";
+import type { Prisma, User } from "@ethio/db";
 import {
   employerLabel,
   locationText,
@@ -150,6 +150,7 @@ export class AdminService {
       creators: s.creators,
       welcomePaywall: s.welcomePaywall,
       winback: s.winback,
+      dailyPicks: s.dailyPicks,
     };
   }
 
@@ -167,6 +168,15 @@ export class AdminService {
     );
     this.settings.invalidate();
     return this.getSettings();
+  }
+
+  /**
+   * "Send me today's slides now" (Admin → Settings → Daily TikTok slides): leaves a request the worker
+   * (`content/daily-picks.ts`) picks up within a minute and sends to this admin only.
+   */
+  async requestDailyPicks(admin: User): Promise<void> {
+    const value = { at: new Date().toISOString(), chatId: admin.telegramId.toString() };
+    await this.prisma.setting.upsert({ where: { key: "dailyPicksRequest" }, create: { key: "dailyPicksRequest", value }, update: { value } });
   }
 
   /* ---------- Sources ---------- */

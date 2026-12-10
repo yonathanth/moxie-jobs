@@ -153,6 +153,14 @@ export class AdminController {
     return this.admin.updateSettings(body);
   }
 
+  /** Daily TikTok slides: send today's set to this admin now (the worker sends it within a minute). */
+  @Post("daily-picks/send")
+  @HttpCode(204)
+  @Throttle({ default: { ttl: 60_000, limit: 3 } })
+  sendDailyPicks(@CurrentUser() admin: User): Promise<void> {
+    return this.admin.requestDailyPicks(admin);
+  }
+
   @Get("sources")
   sources(): Promise<AdminSourceDto[]> {
     return this.admin.sources();

@@ -119,3 +119,22 @@ export async function sendPhoto(chatId: bigint, imagePath: string, caption: stri
     return sendMessage(chatId, caption, opts);
   }
 }
+
+/**
+ * An album of pictures drawn by the web app (`imagePaths`, up to 10), uploaded in one message (sendMediaGroup).
+ * Throws if a picture can't be made: an album with a missing slide isn't worth sending.
+ */
+export async function sendAlbum(chatId: bigint, imagePaths: string[]): Promise<void> {
+  const form = new FormData();
+  form.set("chat_id", chatId.toString());
+  const media = await Promise.all(
+    imagePaths.slice(0, 10).map(async (path, i) => {
+      const img = await fetch(versionedCardUrl(path, env().WEB_APP_URL), { signal: AbortSignal.timeout(30_000) });
+      if (!img.ok) throw new Error(`slide ${path} → ${img.status}`);
+      form.set(`s${i}`, new Blob([await img.arrayBuffer()], { type: "image/jpeg" }), `slide-${i + 1}.jpg`);
+      return { type: "photo", media: `attach://s${i}` };
+    }),
+  );
+  form.set("media", JSON.stringify(media));
+  await callMultipart("sendMediaGroup", form);
+}

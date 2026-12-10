@@ -149,6 +149,7 @@ export const api = {
     winbackPreview: (token: string) => request<WinbackCatchUpDto>("/admin/winback", { token }),
     winbackSend: (token: string) => request<WinbackCatchUpDto>("/admin/winback", { method: "POST", token }),
     winbackTest: (token: string) => request<{ sent: boolean }>("/admin/winback/test", { method: "POST", token }),
+    dailyPicksSend: (token: string) => request<void>("/admin/daily-picks/send", { method: "POST", token }),
     feedbackRounds: (token: string) => request<AdminFeedbackRound[]>("/admin/feedback", { token }),
     feedbackRound: (token: string, id: string) => request<AdminFeedbackDetail>(`/admin/feedback/${id}`, { token }),
     feedbackAudience: (token: string, audience: AdminFeedbackCreate["audience"]) => request<{ count: number }>(`/admin/feedback/audience?audience=${audience}`, { token }),
