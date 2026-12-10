@@ -7,7 +7,6 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { useAdminSettings, useSaveSettings } from "@/components/admin/hooks";
 import { Button, Chip, ChipGroup, ErrorText, Section, StickyFooter, Toggle } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
-import { RESUME_DEBUG_KEY } from "@/components/miniapp/ResumeRouter";
 
 type Draft = Pick<AdminSettingsDto, "betaAllPro" | "unpaidJobs" | "delivery" | "creators" | "welcomePaywall" | "winback">;
 const toDraft = (s: AdminSettingsDto): Draft => ({
@@ -122,8 +121,6 @@ export default function SettingsAdminPage() {
         <p className="mt-3 text-[12px] text-hint">Alerts matched during quiet hours wait until they end. Same start and end = no quiet hours.</p>
       </Section>
 
-      <ResumeDebugSection />
-
       <Section title="Creators" description="How long a creator earns from the people their link brings.">
         <NumberField label="Months after joining (0 = forever)" value={draft.creators.earnMonths} min={0} max={120} onChange={(earnMonths) => set({ creators: { earnMonths } })} />
         <p className="mt-3 text-[12px] text-hint">Applies to payments from now on; earnings already recorded stay.</p>
@@ -190,35 +187,5 @@ function NumberField({ label, value, min, max, onChange }: { label: string; valu
         className="mt-1 h-10 w-full rounded-lg border border-separator px-3 text-[15px] text-text"
       />
     </label>
-  );
-}
-
-
-/**
- * This device only (not saved with the settings): after the Mini App is reopened from a bot button, show what
- * Telegram passed (start param, page) in a small panel. For checking how each Telegram app behaves.
- */
-function ResumeDebugSection() {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    try {
-      setOn(localStorage.getItem(RESUME_DEBUG_KEY) === "1");
-    } catch {}
-  }, []);
-  return (
-    <Section title="Reopen check (this device)" description="For testing: what Telegram passes when a bot button reopens the Mini App while it's already open.">
-      <Toggle
-        label="Show what Telegram passes on reopen"
-        description={on ? "On: a small dark panel shows it each time the app comes back." : "Off."}
-        checked={on}
-        onChange={(v) => {
-          setOn(v);
-          try {
-            if (v) localStorage.setItem(RESUME_DEBUG_KEY, "1");
-            else localStorage.removeItem(RESUME_DEBUG_KEY);
-          } catch {}
-        }}
-      />
-    </Section>
   );
 }
