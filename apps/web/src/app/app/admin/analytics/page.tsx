@@ -18,7 +18,7 @@ import {
   type Plan,
 } from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { useAdminAnalytics, useSendWinback, useWinbackPreview } from "@/components/admin/hooks";
+import { useAdminAnalytics, useSendWinback, useTestWinback, useWinbackPreview } from "@/components/admin/hooks";
 import { RowsSkeleton } from "@/components/skeletons";
 import { Button, Card, Chip, cx, ErrorText } from "@/components/ui";
 import { formatBirr } from "@/lib/plans";
@@ -418,6 +418,7 @@ function FailedPeopleCard({ f }: { f: FailedPaymentPeople }) {
 function WinbackCatchUp() {
   const preview = useWinbackPreview();
   const send = useSendWinback();
+  const test = useTestWinback();
   const [confirm, setConfirm] = useState(false);
   const [sentTo, setSentTo] = useState<number | null>(null);
   const eligible = preview.data?.eligible ?? 0;
@@ -431,25 +432,36 @@ function WinbackCatchUp() {
         <p className="mt-2 text-[13px] text-hint">Checking who can get it…</p>
       ) : preview.isError ? (
         <ErrorText>{preview.error.message}</ErrorText>
-      ) : eligible === 0 ? (
-        <p className="mt-2 text-[13px] text-hint">
-          Nobody right now. People whose last try failed get it automatically a few minutes later; each person gets it at most once a week.
-        </p>
       ) : (
         <>
           <p className="mt-2 text-[13px]">
-            {n(eligible)} {eligible === 1 ? "person" : "people"} whose last try in the last 30 days failed can get the failed payment message, with a Try again
-            button that opens the same plan or pack. The wording depends on why it failed. One example:
+            {eligible === 0
+              ? "Nobody right now: people whose last try failed get it automatically a few minutes later (when it's on in Settings), at most once a week. What it looks like:"
+              : `${n(eligible)} ${eligible === 1 ? "person" : "people"} whose last try in the last 30 days failed can get it, with a Try again button that opens the same plan or pack. The picture and wording depend on why it failed. One example:`}
           </p>
-          {preview.data?.example && (
-            <div
-              className="mt-2 whitespace-pre-line rounded-xl bg-pill px-3.5 py-3 text-[13px] leading-snug"
-              // Built by the API from fixed text (wallet and plan names escaped).
-              dangerouslySetInnerHTML={{ __html: preview.data.example }}
-            />
-          )}
+          {/* Like the bot message: the picture, then the text. */}
+          <div className="mt-2 overflow-hidden rounded-xl border border-separator-subtle bg-pill">
+            {preview.data?.exampleImage && (
+              // eslint-disable-next-line @next/next/no-img-element -- the bot's own card, drawn by /og/msg
+              <img src={preview.data.exampleImage} alt="The picture on the failed payment message" className="block aspect-[1200/630] w-full bg-surface" />
+            )}
+            {preview.data?.example && (
+              <div
+                className="whitespace-pre-line px-3.5 py-3 text-[13px] leading-snug"
+                // Built by the API from fixed text (wallet and plan names escaped).
+                dangerouslySetInnerHTML={{ __html: preview.data.example }}
+              />
+            )}
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <Button variant="ghost" loading={test.isPending} onClick={() => test.mutate()}>
+              Send me a test
+            </Button>
+            {test.data && <span className="text-[12px] text-hint">{test.data.sent ? "Sent to your chat." : "Couldn't send. Open the bot first."}</span>}
+          </div>
+          {test.error && <ErrorText>{test.error.message}</ErrorText>}
           {send.error && <ErrorText>{send.error.message}</ErrorText>}
-          <div className="mt-3 flex flex-col gap-2">
+          {eligible > 0 && <div className="mt-3 flex flex-col gap-2">
             {confirm ? (
               <>
                 <Button
@@ -468,7 +480,7 @@ function WinbackCatchUp() {
                 Send the message
               </Button>
             )}
-          </div>
+          </div>}
         </>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { CV_PACK_CONTENTS, CV_PACKS, PLAN_NAME, type PublicJobDto } from "@ethio/shared";
+import { CV_PACK_CONTENTS, CV_PACKS, PAY_FAIL_REASONS, PLAN_NAME, parseRetry, walletName, type PayFailReason, type PublicJobDto } from "@ethio/shared";
 import { getPublicJob, shortDate } from "@/lib/publicJob";
 import {
   ACCENT,
@@ -32,6 +32,7 @@ import { APP_NAME } from "@/lib/config";
  *   /og/msg/hiring?job=<id>&by=<employer>&sig=<hmac>  (signed by the worker)
  *   /og/msg/welcome  /og/msg/setup  /og/msg/allset
  *   /og/msg/plan?plan=pro&until=2026-12-25   /og/msg/renew?plan=pro&until=…[&lapsed=1]
+ *   /og/msg/retry?r=pin&p=pro_month&a=199&w=telebirr  (failed-payment message; known values only)
  */
 
 const int = (v: string | null, min: number, max: number, fallback: number) => {
@@ -242,6 +243,29 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
           <img src={ICONS.clock()} width={56} height={56} alt="" />
           <Headline size={64} max={900}>{lapsed ? `Your ${PLAN_NAME[plan]} has ended` : `Your ${PLAN_NAME[plan]} ends ${until ? `on ${until}` : "soon"}`}</Headline>
           <Sub>{lapsed ? "NGO, embassy and international jobs and unlimited alerts are paused until you renew." : "Renew to keep every alert and NGO, embassy and international job coming."}</Sub>
+        </Frame>,
+      );
+    }
+
+    // The failed-payment message: why it didn't go through, and the wallet prompt to approve next time.
+    case "retry": {
+      const reason = (PAY_FAIL_REASONS as readonly string[]).includes(q.get("r") ?? "") ? (q.get("r") as PayFailReason) : "other";
+      const retry = parseRetry(q.get("p"));
+      const what = retry ? (retry.kind === "pack" ? `${CV_PACK_CONTENTS[retry.pack].name} CV pack` : `${PLAN_NAME[retry.plan]} · ${retry.period === "quarter" ? "3 months" : "1 month"}`) : null;
+      const amount = int(q.get("a"), 1, 100_000, 0);
+      const wallet = walletName(q.get("w"));
+      const head = RETRY_HEADLINE[reason];
+      return cardResponse(
+        <Frame badge={{ text: "Payment not finished" }} footer={{ note: "No money was taken", cta: "Try again" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <Headline size={head.length > 30 ? 56 : 62} max={560}>
+                {head}
+              </Headline>
+              <Sub max={540}>{RETRY_SUB[reason](wallet === "your wallet" ? "your wallet" : wallet)}</Sub>
+            </div>
+            <PayPrompt wallet={wallet === "your wallet" ? "Your wallet" : wallet} what={what} amount={amount} />
+          </div>
         </Frame>,
       );
     }
@@ -495,6 +519,68 @@ function LockedRow({ faded }: { faded?: boolean }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", width: 230, height: 16, borderRadius: 6, background: "#d1d5db" }} />
         <div style={{ display: "flex", width: 150, height: 12, borderRadius: 6, background: "#e5e7eb" }} />
+      </div>
+    </div>
+  );
+}
+
+const RETRY_HEADLINE: Record<PayFailReason, string> = {
+  cancelled: "Your payment wasn't finished",
+  pin: "The PIN didn't match",
+  expired: "The payment prompt timed out",
+  money: "There wasn't enough money",
+  phone: "The number didn't match",
+  other: "Your payment didn't go through",
+};
+
+const RETRY_SUB: Record<PayFailReason, (wallet: string) => string> = {
+  cancelled: (w) => `Tap Try again, then approve the prompt with your ${w} PIN.`,
+  pin: (w) => `Use the PIN you use to send money in ${w}.`,
+  expired: () => "Tap Try again and approve the prompt within a minute.",
+  money: (w) => `Top up ${w}, then tap Try again.`,
+  phone: (w) => `Use the number registered with ${w}.`,
+  other: () => "It takes a few seconds to try again.",
+};
+
+/** The wallet's approval prompt (the step people get stuck on): what, how much, the PIN, Approve. */
+function PayPrompt({ wallet, what, amount }: { wallet: string; what: string | null; amount: number }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        width: 400,
+        padding: "26px 28px",
+        borderRadius: 26,
+        border: `2px solid ${LINE}`,
+        background: "white",
+        boxShadow: "0 24px 48px -24px rgba(15,17,21,0.3)",
+        marginRight: 10,
+      }}
+    >
+      <div style={{ display: "flex", fontSize: 22, fontWeight: 700, color: HINT }}>{wallet}</div>
+      <div style={{ display: "flex", marginTop: 10, fontSize: 30, fontWeight: 700 }}>Approve payment</div>
+      {what && <div style={{ display: "flex", marginTop: 6, fontSize: 24, color: HINT }}>{what}</div>}
+      {amount > 0 && <div style={{ display: "flex", marginTop: 14, fontSize: 44, fontWeight: 700, letterSpacing: -1 }}>{`${amount} Br`}</div>}
+      <div style={{ display: "flex", gap: 14, marginTop: 18 }}>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} style={{ display: "flex", width: 22, height: 22, borderRadius: 999, background: i < 2 ? INK : LINE }} />
+        ))}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          marginTop: 22,
+          padding: "14px 0",
+          borderRadius: 14,
+          background: ACCENT,
+          color: "white",
+          fontSize: 26,
+          fontWeight: 700,
+        }}
+      >
+        Approve
       </div>
     </div>
   );

@@ -137,6 +137,7 @@ export const api = {
     broadcast: (token: string, body: BroadcastRequest) => request<BroadcastResult>("/admin/broadcast", { method: "POST", token, body: JSON.stringify(body) }),
     winbackPreview: (token: string) => request<WinbackCatchUpDto>("/admin/winback", { token }),
     winbackSend: (token: string) => request<WinbackCatchUpDto>("/admin/winback", { method: "POST", token }),
+    winbackTest: (token: string) => request<{ sent: boolean }>("/admin/winback/test", { method: "POST", token }),
     creators: (token: string) => request<AdminCreatorRow[]>("/admin/creators", { token }),
     creator: (token: string, id: string) => request<AdminCreatorDetail>(`/admin/creators/${id}`, { token }),
     createCreator: (token: string, body: CreatorCreate) =>

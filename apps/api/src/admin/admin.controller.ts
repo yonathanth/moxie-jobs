@@ -73,6 +73,14 @@ export class AdminController {
     return this.winback.preview();
   }
 
+  /** The example message, to the admin's own chat. */
+  @Post("winback/test")
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
+  testWinback(@CurrentUser() admin: User): Promise<{ sent: boolean }> {
+    return this.winback.test(admin);
+  }
+
   /** Sends that message to them now (in the background). */
   @Post("winback")
   @HttpCode(200)

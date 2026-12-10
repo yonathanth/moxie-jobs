@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRetry, payFailReason, purchaseLabel, retryPath, winbackText } from "../src/winback";
+import { parseRetry, payFailReason, purchaseLabel, retryPath, winbackImage, winbackText } from "../src/winback";
 
 describe("payFailReason", () => {
   it("reads billing's friendly messages", () => {
@@ -36,5 +36,12 @@ describe("winbackText", () => {
     expect(t).toContain("telebirr");
     expect(t).not.toMatch(/\p{Extended_Pictographic}/u);
     expect(purchaseLabel("cv_pack_s", "one_time")).toBe("the Starter CV pack");
+  });
+});
+
+describe("winbackImage", () => {
+  it("builds a link from known values only", () => {
+    expect(winbackImage({ reason: "pin", plan: "pro", period: "month", method: "telebirr", amount: 199 })).toBe("/og/msg/retry?r=pin&p=pro_month&a=199&w=telebirr");
+    expect(winbackImage({ reason: "money", plan: "cv_pack_s", period: "one_time", method: null, amount: 99 })).toBe("/og/msg/retry?r=money&p=cv_pack_s&a=99");
   });
 });

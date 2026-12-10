@@ -167,3 +167,9 @@ export function useSendWinback() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "winback"] }),
   });
 }
+
+/** The example failed-payment message, to the admin's own chat. */
+export function useTestWinback() {
+  const { token } = useSession();
+  return useMutation({ mutationFn: () => api.admin.winbackTest(token) });
+}

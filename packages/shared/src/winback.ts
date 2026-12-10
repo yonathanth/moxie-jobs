@@ -117,3 +117,17 @@ export function winbackText(p: { reason: PayFailReason; plan: string; period: st
 }
 
 export const WINBACK_BUTTON = "Try again";
+
+export const PAY_FAIL_REASONS: readonly PayFailReason[] = ["cancelled", "pin", "expired", "money", "phone", "other"];
+
+/**
+ * The picture on the win-back message (web `/og/msg/retry`): the reason, the wallet, what they were buying and
+ * the amount. Only known values go in (the route checks them again), never free text.
+ */
+export function winbackImage(p: { reason: PayFailReason; plan: string; period: string; method: string | null; amount: number }): string {
+  const what = (CV_PACKS as readonly string[]).includes(p.plan) ? p.plan : `${p.plan}_${p.period}`;
+  // Every value is [a-z0-9_] only, so nothing needs escaping.
+  const clean = (s: string) => s.replace(/[^a-z0-9_]/gi, "").slice(0, 30);
+  const wallet = p.method ? clean(p.method).slice(0, 20) : "";
+  return `/og/msg/retry?r=${p.reason}&p=${clean(what)}&a=${Math.max(0, Math.round(p.amount))}${wallet ? `&w=${wallet}` : ""}`;
+}

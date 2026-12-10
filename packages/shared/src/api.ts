@@ -668,6 +668,8 @@ export interface BroadcastResult {
 export interface WinbackCatchUpDto {
   /** People it would go to now (or, after sending, is going to). */
   eligible: number;
-  /** The message one of them would get (HTML), null when nobody or after sending. */
+  /** The message one of them would get (HTML; a sample when nobody qualifies), null after sending. */
   example: string | null;
+  /** Its picture (web path, /og/msg/retry?…), null after sending. */
+  exampleImage: string | null;
 }

@@ -9,6 +9,7 @@ export interface WinbackCandidate {
   period: string;
   error: string | null;
   paymentVia: string | null;
+  amount: number;
 }
 
 /** A person gets at most one win-back message in this window. */
@@ -28,7 +29,7 @@ export async function findWinbackCandidates(
     where: { provider: { not: "admin" }, createdAt: { gte: opts.since } },
     distinct: ["userId"],
     orderBy: [{ userId: "asc" }, { createdAt: "desc" }],
-    select: { id: true, userId: true, plan: true, period: true, status: true, error: true, paymentVia: true, updatedAt: true },
+    select: { id: true, userId: true, plan: true, period: true, amount: true, status: true, error: true, paymentVia: true, updatedAt: true },
   });
   const failed = latest.filter((p) => (p.status === "failed" || p.status === "cancelled") && p.updatedAt <= opts.settledBefore);
   if (!failed.length) return [];
@@ -51,7 +52,7 @@ export async function findWinbackCandidates(
     const isPlan = p.plan === "pro" || p.plan === "career";
     const hasPlan = (u.plan === "pro" || u.plan === "career") && (u.planExpiresAt === null || u.planExpiresAt > opts.now);
     if (isPlan && (opts.betaAllPro || hasPlan)) continue;
-    out.push({ paymentId: p.id, userId: p.userId, telegramId: u.telegramId, plan: p.plan, period: p.period, error: p.error, paymentVia: p.paymentVia });
+    out.push({ paymentId: p.id, userId: p.userId, telegramId: u.telegramId, plan: p.plan, period: p.period, error: p.error, paymentVia: p.paymentVia, amount: p.amount });
   }
   return out;
 }

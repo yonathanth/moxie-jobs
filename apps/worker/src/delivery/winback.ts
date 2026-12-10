@@ -1,9 +1,9 @@
 import { findWinbackCandidates } from "@ethio/db";
-import { payFailReason, retryPath, WINBACK_BUTTON, winbackText } from "@ethio/shared";
+import { payFailReason, retryPath, WINBACK_BUTTON, winbackImage, winbackText } from "@ethio/shared";
 import { prisma } from "../db";
 import { env } from "../env";
 import { log } from "../log";
-import { BotBlockedError, sendMessage } from "./bot-api";
+import { BotBlockedError, sendPhoto } from "./bot-api";
 import { loadSettings } from "./matcher";
 import { sendTimeAfterQuiet } from "./schedule";
 
@@ -58,10 +58,12 @@ export class WinBack {
         } catch {
           continue;
         }
-        const text = winbackText({ reason: payFailReason(c.error), plan: c.plan, period: c.period, method: c.paymentVia });
+        const fail = { reason: payFailReason(c.error), plan: c.plan, period: c.period, method: c.paymentVia };
+        const text = winbackText(fail);
         const buttons = base.startsWith("https://") ? [[{ text: WINBACK_BUTTON, web_app: { url: new URL(path, base).toString() } }]] : undefined;
         try {
-          await sendMessage(c.telegramId, text, { buttons });
+          // With its picture (falls back to the text alone if the picture can't be made).
+          await sendPhoto(c.telegramId, winbackImage({ ...fail, amount: c.amount }), text, { buttons });
           sent++;
         } catch (err) {
           if (err instanceof BotBlockedError) await prisma.user.update({ where: { id: c.userId }, data: { botBlockedAt: new Date() } });
