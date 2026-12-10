@@ -56,7 +56,7 @@ export default function OnboardingPage() {
   const goToJobs = async () => {
     if (leaving) return;
     setLeaving(true);
-    markWelcomeUpsell();
+    markWelcomeUpsell(me.welcomePaywall?.enabled ?? false);
     const started = Date.now();
     await Promise.race([prefetchMainTabs(qc, token).catch(() => undefined), sleep(MAX_READY_WAIT_MS)]);
     const left = MIN_MOXIE_MS - (Date.now() - started);

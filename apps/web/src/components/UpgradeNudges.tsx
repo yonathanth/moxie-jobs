@@ -131,19 +131,18 @@ let shownThisOpen = false;
 
 /** Set when onboarding finishes; the welcome pop-up shows once on the feed and clears it. */
 const WELCOME_KEY = "welcome";
-const WELCOME_DELAY_MS = 3_500;
-/** The welcome pop-up after onboarding is off for now. Set to true to bring it back. */
-const WELCOME_NUDGE = false;
-
-/** Called by onboarding on "Continue to jobs": the feed shows the one-time welcome upgrade pop-up. */
-export function markWelcomeUpsell() {
-  if (WELCOME_NUDGE) write(WELCOME_KEY, Date.now());
+/** Called by onboarding on "Continue to jobs": the feed shows the one-time welcome upgrade pop-up when Admin → Settings has it on. */
+export function markWelcomeUpsell(enabled: boolean) {
+  if (enabled) write(WELCOME_KEY, Date.now());
 }
 
 export function UpgradeNudges() {
   const { me } = useSession();
   const { gate, isOpen } = usePaywall();
   const pathname = usePathname();
+  // Admin → Settings → Welcome paywall (on/off and the delay).
+  // A session cached on the device before this setting existed has none: treat as off.
+  const welcome = me.welcomePaywall ?? { enabled: false, delayMs: 3_500 };
 
   useEffect(() => {
     if (!read("firstSeen")) write("firstSeen", Date.now());
@@ -152,17 +151,17 @@ export function UpgradeNudges() {
   // Once, right after onboarding: a few seconds after the feed opens, what subscribing gives them.
   // Exempt from the first-day and quiet rules (it's the only pop-up they'll see that day).
   useEffect(() => {
-    if (shownThisOpen || isOpen || !WELCOME_NUDGE || pathname !== "/app/jobs" || !read(WELCOME_KEY)) return;
+    if (shownThisOpen || isOpen || !welcome.enabled || pathname !== "/app/jobs" || !read(WELCOME_KEY)) return;
     const timer = setTimeout(() => {
       // Only once, whatever happens: a paid or beta user (no plan to sell) just clears it.
       write(WELCOME_KEY, 0);
       if (gate("welcome")) shownThisOpen = true;
-    }, WELCOME_DELAY_MS);
+    }, welcome.delayMs);
     return () => clearTimeout(timer);
-  }, [pathname, gate, isOpen]);
+  }, [pathname, gate, isOpen, welcome.enabled, welcome.delayMs]);
 
   useEffect(() => {
-    if (shownThisOpen || isOpen || !me.onboarded || !SHOW_ON.has(pathname) || (WELCOME_NUDGE && read(WELCOME_KEY))) return;
+    if (shownThisOpen || isOpen || !me.onboarded || !SHOW_ON.has(pathname) || (welcome.enabled && read(WELCOME_KEY))) return;
     const timer = setTimeout(() => {
       const now = Date.now();
       // Local dev view (/app?as=free): show on every load so it can be checked.

@@ -11,6 +11,7 @@ import {
   type AnalyticsDay,
   type AnalyticsPayments,
   type AnalyticsRange,
+  type FailedPaymentPeople,
   type BillingPeriod,
   type CvPackId,
   type JoinToPayBucket,
@@ -323,6 +324,8 @@ function PaymentsSection({ p, range }: { p: AnalyticsPayments; range: string }) 
         </Card>
       )}
 
+      <FailedPeopleCard f={p.failedPeople} />
+
       <Card className="mt-3 p-0">
         <h3 className="px-4 pt-3.5 text-[13px] font-semibold text-hint">Bot promos</h3>
         {p.promos.length === 0 ? (
@@ -336,6 +339,71 @@ function PaymentsSection({ p, range }: { p: AnalyticsPayments; range: string }) 
         )}
       </Card>
     </Section>
+  );
+}
+
+/** People with a failed checkout: did they pay anyway, were they already paying, or are they lost (the win-back audience)? */
+function FailedPeopleCard({ f }: { f: FailedPaymentPeople }) {
+  if (f.people === 0) {
+    return (
+      <Card className="mt-3">
+        <h3 className="text-[13px] font-semibold text-hint">People with a failed payment</h3>
+        <p className="mt-2 text-[13px] text-hint">No failed payments in this range.</p>
+      </Card>
+    );
+  }
+  return (
+    <Card className="mt-3">
+      <h3 className="text-[13px] font-semibold text-hint">People with a failed payment</h3>
+      <p className="mt-1 text-2xl font-bold tracking-tight">{n(f.people)}</p>
+      <Breakdown
+        rows={[
+          ["Paid anyway, later", f.recovered],
+          ["Already paying before", f.alreadyPayers],
+          ["Never paid (lost)", f.lost],
+        ]}
+      />
+
+      {f.recovered > 0 && (
+        <>
+          <h3 className="mt-5 text-[13px] font-semibold text-hint">
+            How fast the {n(f.recovered)} who paid anyway came back
+            {f.recoveryMedianMinutes !== null && ` (median ${hours(f.recoveryMedianMinutes / 60)})`}
+          </h3>
+          <Breakdown
+            rows={[
+              ["Under 10 minutes", f.recovery.lt10m],
+              ["10 to 60 minutes", f.recovery.lt1h],
+              ["1 to 24 hours", f.recovery.lt1d],
+              ["Later", f.recovery.later],
+            ]}
+          />
+        </>
+      )}
+
+      {f.lost > 0 && (
+        <>
+          <h3 className="mt-5 text-[13px] font-semibold text-hint">The {n(f.lost)} lost: when they last tried</h3>
+          <Breakdown
+            rows={[
+              ["Last 24 hours", f.lostRecency.d1],
+              ["1 to 7 days ago", f.lostRecency.d7],
+              ["Over 7 days ago", f.lostRecency.older],
+            ]}
+          />
+          <p className="mt-2 text-[12px] text-hint">
+            {f.lostAvgAttempts !== null && `${f.lostAvgAttempts} failed tries each on average. `}
+            {n(f.lostBlocked)} blocked the bot, so {n(f.lost - f.lostBlocked)} can still get a message.
+          </p>
+
+          <h3 className="mt-5 text-[13px] font-semibold text-hint">Why their last try failed</h3>
+          <Breakdown rows={f.lostReasons.map((r) => [r.reason, r.count] as [string, number])} />
+
+          <h3 className="mt-5 text-[13px] font-semibold text-hint">Wallet they used</h3>
+          <Breakdown rows={f.lostWallets.map((r) => [r.method, r.count] as [string, number])} />
+        </>
+      )}
+    </Card>
   );
 }
 

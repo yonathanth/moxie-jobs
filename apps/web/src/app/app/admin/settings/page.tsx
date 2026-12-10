@@ -8,8 +8,14 @@ import { useAdminSettings, useSaveSettings } from "@/components/admin/hooks";
 import { Button, Chip, ChipGroup, ErrorText, Section, StickyFooter, Toggle } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 
-type Draft = Pick<AdminSettingsDto, "betaAllPro" | "unpaidJobs" | "delivery" | "creators">;
-const toDraft = (s: AdminSettingsDto): Draft => ({ betaAllPro: s.betaAllPro, unpaidJobs: s.unpaidJobs, delivery: s.delivery, creators: s.creators });
+type Draft = Pick<AdminSettingsDto, "betaAllPro" | "unpaidJobs" | "delivery" | "creators" | "welcomePaywall">;
+const toDraft = (s: AdminSettingsDto): Draft => ({
+  betaAllPro: s.betaAllPro,
+  unpaidJobs: s.unpaidJobs,
+  delivery: s.delivery,
+  creators: s.creators,
+  welcomePaywall: s.welcomePaywall,
+});
 
 export default function SettingsAdminPage() {
   const settings = useAdminSettings();
@@ -46,6 +52,28 @@ export default function SettingsAdminPage() {
           checked={draft.betaAllPro}
           onChange={(betaAllPro) => set({ betaAllPro })}
         />
+      </Section>
+
+      <Section title="Welcome paywall" description="Shown once to each new free user, on the job feed right after they finish setup.">
+        <Toggle
+          label="Show the welcome paywall"
+          description={
+            draft.welcomePaywall.enabled
+              ? "On: people who finish setup from now on see the plans once."
+              : "Off: no upgrade pop-up after setup."
+          }
+          checked={draft.welcomePaywall.enabled}
+          onChange={(enabled) => set({ welcomePaywall: { ...draft.welcomePaywall, enabled } })}
+        />
+        <div className="mt-3">
+          <SecondsField
+            label="Seconds after the feed opens"
+            value={draft.welcomePaywall.delaySeconds}
+            max={60}
+            onChange={(delaySeconds) => set({ welcomePaywall: { ...draft.welcomePaywall, delaySeconds } })}
+          />
+        </div>
+        <p className="mt-3 text-[12px] text-hint">Not shown during the beta or to people who already pay.</p>
       </Section>
 
       <Section title="Unpaid & volunteer jobs" description="Internships without pay, volunteer roles and other unpaid positions.">
@@ -94,6 +122,33 @@ export default function SettingsAdminPage() {
         </Button>
       </StickyFooter>
     </AdminShell>
+  );
+}
+
+/** Seconds with up to one decimal (3.5). Keeps what's typed ("3.") while the value stays a clamped number. */
+function SecondsField({ label, value, max, onChange }: { label: string; value: number; max: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => {
+    if (Number(text) !== value) setText(String(value));
+    // Only when the value changes from outside (e.g. after saving).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <label className="text-[12px] font-medium text-hint">
+      {label}
+      <input
+        inputMode="decimal"
+        value={text}
+        onChange={(e) => {
+          const t = e.target.value.replace(",", ".").replace(/[^\d.]/g, "").replace(/^(\d*\.\d?).*$/, "$1");
+          setText(t);
+          const n = Number(t);
+          if (t !== "" && Number.isFinite(n)) onChange(Math.min(max, Math.max(0, n)));
+        }}
+        onBlur={() => setText(String(value))}
+        className="mt-1 h-10 w-full rounded-lg border border-separator px-3 text-[15px] text-text"
+      />
+    </label>
   );
 }
 

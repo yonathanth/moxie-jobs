@@ -105,6 +105,7 @@ export class UsersService {
       isCreator: (await this.prisma.creator.count({ where: { userId: user.id } })) > 0,
       stats: await this.stats(user.id, now),
       cvContact: (user.cvContact as CvContact | null) ?? null,
+      welcomePaywall: { enabled: settings.welcomePaywall.enabled, delayMs: Math.round(settings.welcomePaywall.delaySeconds * 1000) },
     };
   }
 

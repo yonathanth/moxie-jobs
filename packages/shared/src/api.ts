@@ -54,6 +54,8 @@ export interface MeDto {
   stats: MeStats;
   /** Personal details for CVs, asked once in the CV flow; null until then. */
   cvContact: CvContact | null;
+  /** Admin → Settings: the one-time upgrade pop-up after onboarding (delay in ms after the feed opens). */
+  welcomePaywall: { enabled: boolean; delayMs: number };
 }
 
 /** Printed at the top of every CV. Edited in Profile → CV details. */
@@ -335,6 +337,7 @@ export interface AdminSettingsDto {
   cvPackPrices: Record<CvPackId, number>;
   unpaidCvCap: number;
   creators: { earnMonths: number };
+  welcomePaywall: { enabled: boolean; delaySeconds: number };
 }
 
 export const ADMIN_USER_PLAN_FILTERS = ["all", "free", "pro", "career", "expired"] as const;
@@ -477,6 +480,31 @@ export interface AnalyticsPayments {
   failures: { reason: string; count: number }[];
   /** Bot marketing messages sent in the range, and how many of those people paid within 24 h. */
   promos: { kind: string; sent: number; paid24h: number }[];
+  failedPeople: FailedPaymentPeople;
+}
+
+/**
+ * People with at least one failed or cancelled checkout in the range, each in one group:
+ * alreadyPayers (had a paid payment before their first failure here), recovered (paid at some point after it),
+ * lost (never paid: the win-back audience).
+ */
+export interface FailedPaymentPeople {
+  people: number;
+  alreadyPayers: number;
+  recovered: number;
+  lost: number;
+  /** Recovered: time from their first failure to paying. */
+  recovery: { lt10m: number; lt1h: number; lt1d: number; later: number };
+  recoveryMedianMinutes: number | null;
+  /** Lost: how long ago their last failure was. */
+  lostRecency: { d1: number; d7: number; older: number };
+  /** Lost people who blocked the bot (a message can't reach them). */
+  lostBlocked: number;
+  /** Lost: average failed checkouts per person. */
+  lostAvgAttempts: number | null;
+  /** Lost: why their last checkout failed, and the wallet it used. */
+  lostReasons: { reason: string; count: number }[];
+  lostWallets: { method: string; count: number }[];
 }
 
 export interface AdminGrantPlan {

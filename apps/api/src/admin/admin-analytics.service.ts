@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@ethio/db";
-import { JOIN_TO_PAY_BUCKETS, type AdminAnalyticsDto, type AnalyticsDay, type AnalyticsPayments, type AnalyticsRange, type JoinToPayBucket } from "@ethio/shared";
+import { JOIN_TO_PAY_BUCKETS, type AdminAnalyticsDto, type AnalyticsDay, type AnalyticsPayments, type AnalyticsRange, type FailedPaymentPeople, type JoinToPayBucket } from "@ethio/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { eatDayStart } from "./admin-users.service";
 
@@ -281,6 +281,74 @@ export class AdminAnalyticsService {
       methods: methods.map((r) => ({ method: r.method, checkouts: num(r.checkouts), paid: num(r.paid) })),
       failures: failures.map((r) => ({ reason: r.reason, count: num(r.n) })),
       promos: promos.map((r) => ({ kind: r.kind, sent: num(r.sent), paid24h: num(r.paid24h) })),
+      failedPeople: await this.failedPeople(from),
+    };
+  }
+
+  /** Who had a failed or cancelled checkout since `from`, and what became of them (see FailedPaymentPeople). */
+  private async failedPeople(from: Date): Promise<FailedPaymentPeople> {
+    type Num = bigint | number | Prisma.Decimal | null;
+    const num = (v: Num) => Number(v ?? 0);
+    const now = new Date();
+    // One row per person: first and last failure in the range, failures, paid before / first paid after, blocked.
+    const people = Prisma.sql`
+      WITH f AS (
+        SELECT "userId", MIN("createdAt") AS first_fail, MAX("createdAt") AS last_fail, COUNT(*) AS fails
+        FROM "Payment" WHERE provider <> 'admin' AND status IN ('failed', 'cancelled') AND "createdAt" >= ${from} GROUP BY 1
+      ), c AS (
+        SELECT f.*, u."botBlockedAt" IS NOT NULL AS blocked,
+          EXISTS (SELECT 1 FROM "Payment" p WHERE p."userId" = f."userId" AND p.status = 'paid' AND p.provider <> 'admin' AND p.amount > 0
+                    AND p."paidAt" < f.first_fail) AS paid_before,
+          (SELECT MIN(p."paidAt") FROM "Payment" p WHERE p."userId" = f."userId" AND p.status = 'paid' AND p.provider <> 'admin' AND p.amount > 0
+                    AND p."paidAt" >= f.first_fail) AS paid_after
+        FROM f JOIN "User" u ON u.id = f."userId"
+      )`;
+    const [summary, lostLast] = await Promise.all([
+      this.prisma.$queryRaw<
+        {
+          people: Num; already: Num; recovered: Num; lost: Num;
+          r10m: Num; r1h: Num; r1d: Num; rlater: Num; rmedian: number | null;
+          l1d: Num; l7d: Num; lolder: Num; lblocked: Num; lattempts: Num;
+        }[]
+      >(Prisma.sql`${people}
+        SELECT COUNT(*) AS people,
+          COUNT(*) FILTER (WHERE paid_before) AS already,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after IS NOT NULL) AS recovered,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after IS NULL) AS lost,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after - first_fail < interval '10 minutes') AS r10m,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after - first_fail >= interval '10 minutes' AND paid_after - first_fail < interval '1 hour') AS r1h,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after - first_fail >= interval '1 hour' AND paid_after - first_fail < interval '1 day') AS r1d,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after - first_fail >= interval '1 day') AS rlater,
+          percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM paid_after - first_fail) / 60) FILTER (WHERE NOT paid_before AND paid_after IS NOT NULL) AS rmedian,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after IS NULL AND last_fail >= ${new Date(now.getTime() - DAY)}) AS l1d,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after IS NULL AND last_fail < ${new Date(now.getTime() - DAY)} AND last_fail >= ${new Date(now.getTime() - 7 * DAY)}) AS l7d,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after IS NULL AND last_fail < ${new Date(now.getTime() - 7 * DAY)}) AS lolder,
+          COUNT(*) FILTER (WHERE NOT paid_before AND paid_after IS NULL AND blocked) AS lblocked,
+          SUM(fails) FILTER (WHERE NOT paid_before AND paid_after IS NULL) AS lattempts
+        FROM c`),
+      // Lost people's LAST failed checkout: why, and which wallet.
+      this.prisma.$queryRaw<{ reason: string; via: string }[]>(Prisma.sql`${people}
+        SELECT DISTINCT ON (p."userId") LEFT(COALESCE(p.error, p.status), 120) AS reason, COALESCE(p."paymentVia", 'unknown') AS via
+        FROM "Payment" p JOIN c ON c."userId" = p."userId" AND NOT c.paid_before AND c.paid_after IS NULL
+        WHERE p.provider <> 'admin' AND p.status IN ('failed', 'cancelled')
+        ORDER BY p."userId", p."createdAt" DESC`),
+    ]);
+    const s = summary[0];
+    const lost = num(s?.lost ?? 0);
+    const tally = (xs: string[]) =>
+      [...xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]);
+    return {
+      people: num(s?.people ?? 0),
+      alreadyPayers: num(s?.already ?? 0),
+      recovered: num(s?.recovered ?? 0),
+      lost,
+      recovery: { lt10m: num(s?.r10m ?? 0), lt1h: num(s?.r1h ?? 0), lt1d: num(s?.r1d ?? 0), later: num(s?.rlater ?? 0) },
+      recoveryMedianMinutes: s?.rmedian === null || s?.rmedian === undefined ? null : Math.round(Number(s.rmedian)),
+      lostRecency: { d1: num(s?.l1d ?? 0), d7: num(s?.l7d ?? 0), older: num(s?.lolder ?? 0) },
+      lostBlocked: num(s?.lblocked ?? 0),
+      lostAvgAttempts: lost ? Math.round((num(s?.lattempts ?? 0) / lost) * 10) / 10 : null,
+      lostReasons: tally(lostLast.map((r) => r.reason)).slice(0, 6).map(([reason, count]) => ({ reason, count })),
+      lostWallets: tally(lostLast.map((r) => r.via)).map(([method, count]) => ({ method, count })),
     };
   }
 }

@@ -148,6 +148,7 @@ export class AdminService {
       cvPackPrices: resolveCvPackPrices(s),
       unpaidCvCap: s.unpaidCvCap,
       creators: s.creators,
+      welcomePaywall: s.welcomePaywall,
     };
   }
 

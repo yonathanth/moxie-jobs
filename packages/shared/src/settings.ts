@@ -34,7 +34,7 @@ export const settingsSchema = z.object({
   marketing: z
     .object({
       enabled: z.boolean().default(true),
-      slotsEat: z.array(z.string().regex(/^([01]d|2[0-3]):[0-5]d$/)).max(4).default(["12:30", "19:00"]),
+      slotsEat: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).max(4).default(["12:30", "19:00"]),
     })
     .default({ enabled: true, slotsEat: ["12:30", "19:00"] }),
   /** One-time CV prices (ETB) and how many unpaid (locked) CVs a person may have at once. */
@@ -47,6 +47,10 @@ export const settingsSchema = z.object({
   unpaidJobs: z.enum(["label", "exclude"]).default("label"),
   /** Creator links: a referred person's payments earn the creator for this many months after they join (0 = forever). */
   creators: z.object({ earnMonths: z.number().int().min(0).max(120).default(12) }).default({ earnMonths: 12 }),
+  /** The one-time upgrade pop-up on the feed right after onboarding (Mini App `UpgradeNudges`): on/off and how long after the feed opens. */
+  welcomePaywall: z
+    .object({ enabled: z.boolean().default(false), delaySeconds: z.number().min(0).max(60).default(3.5) })
+    .default({ enabled: false, delaySeconds: 3.5 }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
