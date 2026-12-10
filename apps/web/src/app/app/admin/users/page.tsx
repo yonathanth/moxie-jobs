@@ -9,7 +9,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { useAdminUser, useAdminUsers, useGrantPlan, type UsersFilter } from "@/components/admin/hooks";
 import { postedAgo } from "@/components/jobs/JobCard";
 import { Badge, Button, Card, Chip, ChipGroup, ErrorText, Spinner, cx } from "@/components/ui";
-import { formatBirr, formatDate } from "@/lib/plans";
+import { formatBirr, formatDate, formatDateTime } from "@/lib/plans";
 import { haptic } from "@/lib/telegram";
 
 const PLAN_CHIPS: [AdminUserPlanFilter, string][] = [
@@ -196,7 +196,7 @@ function UserSheet({ id, onClose }: { id: string; onClose: () => void }) {
 function UserDetail({ u }: { u: AdminUserDetail }) {
   const rows: [string, string][] = [
     ["Telegram", `${u.username ? `@${u.username} · ` : ""}${u.telegramId}`],
-    ["Joined", `${formatDate(u.createdAt)}${u.startParam ? ` · via "${u.startParam}"` : ""}`],
+    ["Joined", `${formatDateTime(u.createdAt)}${u.startParam ? ` · via "${u.startParam}"` : ""}`],
     ["Last seen", u.lastSeenAt ? postedAgo(u.lastSeenAt) : "Never"],
     ["Status", [u.onboarded ? "Set up" : "Not set up", u.alertsPaused ? "alerts paused" : null, u.blocked ? "blocked the bot" : null].filter(Boolean).join(", ")],
     ["Active", `${u.stats.activeDays30} of the last 30 days`],
@@ -322,7 +322,7 @@ function UserDetail({ u }: { u: AdminUserDetail }) {
                   </span>
                 )}
                 <span className="shrink-0 text-[12px] text-hint">
-                  {p.byAdmin ? "admin" : p.status} · {formatDate(p.paidAt ?? p.createdAt)}
+                  {p.byAdmin ? "admin" : p.status} · {formatDateTime(p.paidAt ?? p.createdAt)}
                 </span>
               </li>
             ))}

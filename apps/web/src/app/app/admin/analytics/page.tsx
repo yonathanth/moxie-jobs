@@ -24,6 +24,8 @@ import { formatBirr } from "@/lib/plans";
 
 const n = (x: number) => x.toLocaleString("en-US");
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
+/** Like pct, with one decimal under 10% (2 of 713 = 0.3%, not 0%). */
+const pct1 = (a: number, b: number) => (b && a > 0 && a / b < 0.1 ? `${((a / b) * 100).toFixed(1)}%` : pct(a, b));
 
 type MetricKey = Exclude<keyof AnalyticsDay, "day">;
 const METRICS: { key: MetricKey; label: string; note?: string; money?: boolean }[] = [
@@ -219,6 +221,7 @@ const PROMO_LABEL: Record<string, string> = {
   cv: "Make a CV",
   packs: "CV packs",
   cap: "Alert limit",
+  setup: "Setup reminder",
   premium: "Premium job",
   renew_soon: "Renewal (before)",
   renew_lapsed: "Renewal (ended)",
@@ -327,7 +330,7 @@ function PaymentsSection({ p, range }: { p: AnalyticsPayments; range: string }) 
         ) : (
           <ul className="mt-1 divide-y divide-separator-subtle">
             {p.promos.map((r) => (
-              <Row key={r.kind} label={PROMO_LABEL[r.kind] ?? r.kind} sub={`${n(r.sent)} sent · paid within 24 h`} value={`${n(r.paid24h)} · ${pct(r.paid24h, r.sent)}`} />
+              <Row key={r.kind} label={PROMO_LABEL[r.kind] ?? r.kind} sub={`${n(r.sent)} sent · paid within 24 h`} value={`${n(r.paid24h)} · ${pct1(r.paid24h, r.sent)}`} />
             ))}
           </ul>
         )}
