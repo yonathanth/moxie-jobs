@@ -3,14 +3,14 @@ import type { Request } from "express";
 import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
 import type { User } from "@ethio/db";
-import { CV_PACKS, PAID_PLANS, SOLD_PERIODS, type CheckoutResponse, type PayMethodDto, type PaymentDto, type PricingDto } from "@ethio/shared";
+import { CV_PACKS, PAID_PLANS, SOLD_PERIODS, TRACKING_TAG, type CheckoutResponse, type PayMethodDto, type PaymentDto, type PricingDto } from "@ethio/shared";
 import { AuthGuard, CurrentUser } from "../auth/auth.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { BillingService } from "./billing.service";
 
 // Weekly plans are no longer sold.
 // How they pay: a Chapa method id and the phone registered with it (checked again in the service).
-const payWith = { method: z.string().trim().min(1).max(40), phone: z.string().trim().max(20).default("") }; // phone: optional for "Bank or card"
+const payWith = { method: z.string().trim().min(1).max(40), phone: z.string().trim().max(20).default(""), source: z.string().regex(TRACKING_TAG).optional() }; // phone: optional for "Bank or card"
 const checkoutSchema = z.object({ plan: z.enum(PAID_PLANS), period: z.enum(SOLD_PERIODS), ...payWith }).strict();
 const packCheckoutSchema = z.object({ pack: z.enum(CV_PACKS), cvId: z.uuid().optional(), ...payWith }).strict();
 const otpSchema = z.object({ otp: z.string().trim().regex(/^d{4,8}$/, "Enter the code you received") }).strict();

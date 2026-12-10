@@ -297,6 +297,8 @@ model Payment {
   // One-time CV purchases (cv_new | cv_tailor): the CV this payment unlocks.
   cvDocumentId   String?
   paymentVia     String? // e.g. Telebirr, CBE Birr
+  // Where the checkout was started: "paywall:<reason>" (premium_job, daily_cap, professions…), "plans_page", "cv_flow". Null = before tracking.
+  source         String?
   // When this payment's plan period runs (set on activation).
   periodStart    DateTime?
   periodEnd      DateTime?
@@ -361,6 +363,8 @@ model UserEvent {
   userId    String
   kind      String
   jobId     String?
+  // paywall_view: the paywall reason (premium_job, daily_cap…).
+  ref       String?
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 

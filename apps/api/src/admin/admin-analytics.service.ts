@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@ethio/db";
-import type { AdminAnalyticsDto, AnalyticsDay, AnalyticsRange } from "@ethio/shared";
+import { JOIN_TO_PAY_BUCKETS, type AdminAnalyticsDto, type AnalyticsDay, type AnalyticsPayments, type AnalyticsRange, type JoinToPayBucket } from "@ethio/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { eatDayStart } from "./admin-users.service";
 
@@ -191,6 +191,7 @@ export class AdminAnalyticsService {
         paid: Number(f?.paid ?? 0),
       },
       series,
+      payments: await this.payments(from),
       topJobs: top.map((t) => ({
         id: t.jobId,
         title: jobById.get(t.jobId)?.title ?? "Removed job",
@@ -198,6 +199,88 @@ export class AdminAnalyticsService {
         views: Number(t.views),
         clicks: Number(t.clicks),
       })),
+    };
+  }
+
+  /** Payments block: real checkouts started since `from` (admin grants never count). Read-only raw SQL. */
+  private async payments(from: Date): Promise<AnalyticsPayments> {
+    type Num = bigint | number | Prisma.Decimal | null;
+    const num = (v: Num) => Number(v ?? 0);
+    const p = this.prisma;
+    const real = Prisma.sql`provider <> 'admin' AND "createdAt" >= ${from}`;
+
+    const [statuses, sources, gaps, median, products, methods, failures, promos] = await Promise.all([
+      p.$queryRaw<{ status: string; n: Num }[]>(Prisma.sql`SELECT status, COUNT(*) AS n FROM "Payment" WHERE ${real} GROUP BY 1`),
+      p.$queryRaw<{ source: string; views: Num; viewers: Num; checkouts: Num; paid: Num; payers: Num; revenue: Num }[]>(Prisma.sql`
+        WITH v AS (
+          SELECT 'paywall:' || ref AS source, COUNT(*) AS views, COUNT(DISTINCT "userId") AS viewers
+          FROM "UserEvent" WHERE kind = 'paywall_view' AND ref IS NOT NULL AND "createdAt" >= ${from} GROUP BY 1
+        ), c AS (
+          SELECT COALESCE(source, 'untracked') AS source, COUNT(*) AS checkouts,
+                 COUNT(*) FILTER (WHERE status = 'paid') AS paid,
+                 COUNT(DISTINCT "userId") FILTER (WHERE status = 'paid') AS payers,
+                 COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0) AS revenue
+          FROM "Payment" WHERE ${real} GROUP BY 1
+        )
+        SELECT COALESCE(v.source, c.source) AS source, COALESCE(v.views, 0) AS views, COALESCE(v.viewers, 0) AS viewers,
+               COALESCE(c.checkouts, 0) AS checkouts, COALESCE(c.paid, 0) AS paid, COALESCE(c.payers, 0) AS payers, COALESCE(c.revenue, 0) AS revenue
+        FROM v FULL JOIN c ON c.source = v.source
+        ORDER BY revenue DESC, paid DESC, checkouts DESC, views DESC`),
+      p.$queryRaw<{ bucket: string; n: Num }[]>(Prisma.sql`
+        WITH f AS (
+          SELECT "userId", MIN("paidAt") AS t FROM "Payment" WHERE status = 'paid' AND provider <> 'admin' AND amount > 0 GROUP BY 1
+        ), g AS (SELECT f.t - u."createdAt" AS gap FROM f JOIN "User" u ON u.id = f."userId" WHERE f.t >= ${from})
+        SELECT CASE WHEN gap < interval '10 minutes' THEN 'lt10m' WHEN gap < interval '1 hour' THEN 'lt1h'
+                    WHEN gap < interval '1 day' THEN 'lt1d' WHEN gap < interval '3 days' THEN 'lt3d'
+                    WHEN gap < interval '7 days' THEN 'lt7d' WHEN gap < interval '30 days' THEN 'lt30d' ELSE 'gte30d' END AS bucket,
+               COUNT(*) AS n
+        FROM g GROUP BY 1`),
+      p.$queryRaw<{ h: number | null }[]>(Prisma.sql`
+        WITH f AS (
+          SELECT "userId", MIN("paidAt") AS t FROM "Payment" WHERE status = 'paid' AND provider <> 'admin' AND amount > 0 GROUP BY 1
+        )
+        SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM f.t - u."createdAt")) / 3600 AS h
+        FROM f JOIN "User" u ON u.id = f."userId" WHERE f.t >= ${from}`),
+      p.$queryRaw<{ plan: string; period: string; checkouts: Num; paid: Num; revenue: Num }[]>(Prisma.sql`
+        SELECT plan, period, COUNT(*) AS checkouts, COUNT(*) FILTER (WHERE status = 'paid') AS paid,
+               COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0) AS revenue
+        FROM "Payment" WHERE ${real} GROUP BY 1, 2 ORDER BY revenue DESC, checkouts DESC`),
+      p.$queryRaw<{ method: string; checkouts: Num; paid: Num }[]>(Prisma.sql`
+        SELECT COALESCE("paymentVia", 'unknown') AS method, COUNT(*) AS checkouts, COUNT(*) FILTER (WHERE status = 'paid') AS paid
+        FROM "Payment" WHERE ${real} GROUP BY 1 ORDER BY 2 DESC`),
+      p.$queryRaw<{ reason: string; n: Num }[]>(Prisma.sql`
+        SELECT LEFT(COALESCE(error, status), 120) AS reason, COUNT(*) AS n
+        FROM "Payment" WHERE ${real} AND status IN ('failed', 'cancelled') GROUP BY 1 ORDER BY 2 DESC LIMIT 6`),
+      p.$queryRaw<{ kind: string; sent: Num; paid24h: Num }[]>(Prisma.sql`
+        SELECT m.kind, COUNT(*) AS sent,
+               COUNT(DISTINCT m."userId") FILTER (WHERE EXISTS (
+                 SELECT 1 FROM "Payment" pm WHERE pm."userId" = m."userId" AND pm.status = 'paid' AND pm.provider <> 'admin'
+                   AND pm."createdAt" >= m."sentAt" AND pm."createdAt" < m."sentAt" + interval '24 hours')) AS paid24h
+        FROM "PromoLog" m WHERE m.kind <> 'none' AND m."sentAt" >= ${from} GROUP BY 1 ORDER BY 2 DESC`),
+    ]);
+
+    const byStatus = (s: string) => num(statuses.find((r) => r.status === s)?.n ?? 0);
+    const buckets = Object.fromEntries(JOIN_TO_PAY_BUCKETS.map((b) => [b, num(gaps.find((g) => g.bucket === b)?.n ?? 0)])) as Record<JoinToPayBucket, number>;
+    const h = median[0]?.h;
+    return {
+      checkouts: statuses.reduce((a, r) => a + num(r.n), 0),
+      paid: byStatus("paid"),
+      failed: byStatus("failed") + byStatus("cancelled"),
+      pending: byStatus("pending"),
+      bySource: sources.map((s) => ({
+        source: s.source,
+        views: num(s.views),
+        viewers: num(s.viewers),
+        checkouts: num(s.checkouts),
+        paid: num(s.paid),
+        payers: num(s.payers),
+        revenue: num(s.revenue),
+      })),
+      joinToPay: { buckets, payers: Object.values(buckets).reduce((a, b) => a + b, 0), medianHours: h === null || h === undefined ? null : Math.round(Number(h) * 10) / 10 },
+      products: products.map((r) => ({ plan: r.plan, period: r.period, checkouts: num(r.checkouts), paid: num(r.paid), revenue: num(r.revenue) })),
+      methods: methods.map((r) => ({ method: r.method, checkouts: num(r.checkouts), paid: num(r.paid) })),
+      failures: failures.map((r) => ({ reason: r.reason, count: num(r.n) })),
+      promos: promos.map((r) => ({ kind: r.kind, sent: num(r.sent), paid24h: num(r.paid24h) })),
     };
   }
 }

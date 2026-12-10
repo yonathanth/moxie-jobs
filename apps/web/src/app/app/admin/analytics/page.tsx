@@ -1,7 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { ANALYTICS_RANGES, type AdminAnalyticsDto, type AnalyticsDay, type AnalyticsRange } from "@ethio/shared";
+import {
+  ANALYTICS_RANGES,
+  CV_PACK_CONTENTS,
+  JOIN_TO_PAY_BUCKETS,
+  PERIOD_LABEL,
+  PLAN_NAME,
+  type AdminAnalyticsDto,
+  type AnalyticsDay,
+  type AnalyticsPayments,
+  type AnalyticsRange,
+  type BillingPeriod,
+  type CvPackId,
+  type JoinToPayBucket,
+  type Plan,
+} from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useAdminAnalytics } from "@/components/admin/hooks";
 import { RowsSkeleton } from "@/components/skeletons";
@@ -128,6 +142,8 @@ function Body({ a }: { a: AdminAnalyticsDto }) {
         </div>
       </Section>
 
+      <PaymentsSection p={a.payments} range={range} />
+
       <Section title="Funnel" note={`People who joined in the last ${range}`}>
         <Card>
           <Funnel
@@ -168,6 +184,167 @@ function Body({ a }: { a: AdminAnalyticsDto }) {
         )}
       </Section>
     </>
+  );
+}
+
+/** Where checkouts start: paywall reasons (paywall.tsx PaywallReason), the Plans page and the CV flow. */
+const SOURCE_LABEL: Record<string, string> = {
+  "paywall:premium_job": "Premium job",
+  "paywall:daily_cap": "Daily alert limit",
+  "paywall:professions": "Role limit",
+  "paywall:categories": "Category limit",
+  "paywall:fields": "Field of study limit",
+  "paywall:locations": "Location limit",
+  "paywall:cv_ai": "CV AI tools",
+  "paywall:cvs": "Out of CVs",
+  "paywall:renew": "Renewal reminder",
+  "paywall:welcome": "Welcome pop-up",
+  plans_page: "Plans page",
+  cv_flow: "CV flow (packs)",
+  untracked: "Before tracking",
+};
+
+const BUCKET_LABEL: Record<JoinToPayBucket, string> = {
+  lt10m: "Under 10 minutes",
+  lt1h: "10 to 60 minutes",
+  lt1d: "1 to 24 hours",
+  lt3d: "1 to 3 days",
+  lt7d: "3 to 7 days",
+  lt30d: "7 to 30 days",
+  gte30d: "30 days or more",
+};
+
+const PROMO_LABEL: Record<string, string> = {
+  upgrade: "Upgrade",
+  cv: "Make a CV",
+  packs: "CV packs",
+  cap: "Alert limit",
+  premium: "Premium job",
+  renew_soon: "Renewal (before)",
+  renew_lapsed: "Renewal (ended)",
+};
+
+function productLabel(plan: string, period: string): string {
+  if (plan in CV_PACK_CONTENTS) return `${CV_PACK_CONTENTS[plan as CvPackId].name} CV pack`;
+  // Single CVs, no longer sold (old rows).
+  if (plan === "cv_new") return "Single CV";
+  if (plan === "cv_tailor") return "Single tailored CV";
+  return `${PLAN_NAME[plan as Plan] ?? plan} · ${PERIOD_LABEL[period as BillingPeriod] ?? period}`;
+}
+
+const hours = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${h.toFixed(1)} h` : `${(h / 24).toFixed(1)} days`);
+
+function PaymentsSection({ p, range }: { p: AnalyticsPayments; range: string }) {
+  const sources = p.bySource.filter((s) => s.views || s.checkouts);
+  return (
+    <Section title="Payments" note={`Checkouts started in the last ${range}`}>
+      <div className="grid grid-cols-2 gap-3">
+        <Stat label="Checkouts" value={n(p.checkouts)} sub={p.pending ? `${n(p.pending)} still waiting` : undefined} />
+        <Stat label="Went through" value={n(p.paid)} sub={`${pct(p.paid, p.checkouts)} of checkouts`} />
+        <Stat label="Failed or abandoned" value={n(p.failed)} sub={pct(p.failed, p.checkouts)} />
+        <Stat
+          label="Joined to first payment"
+          value={p.joinToPay.medianHours === null ? "—" : hours(p.joinToPay.medianHours)}
+          sub={`median, ${n(p.joinToPay.payers)} new payers`}
+        />
+      </div>
+
+      <Card className="mt-3 p-0">
+        <h3 className="px-4 pt-3.5 text-[13px] font-semibold text-hint">Which paywall sells</h3>
+        {sources.length === 0 ? (
+          <p className="px-4 pb-3.5 pt-2 text-[13px] text-hint">No paywall views or checkouts in this range.</p>
+        ) : (
+          <ul className="mt-1 divide-y divide-separator-subtle">
+            {sources.map((s) => (
+              <li key={s.source} className="flex items-center gap-3 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-medium">{SOURCE_LABEL[s.source] ?? s.source}</p>
+                  <p className="truncate text-[12px] text-hint">
+                    {s.source.startsWith("paywall:") && `${n(s.views)} views by ${n(s.viewers)} · `}
+                    {n(s.checkouts)} checkouts · {n(s.paid)} paid
+                    {s.viewers > 0 && ` · ${pct(s.payers, s.viewers)} of viewers paid`}
+                  </p>
+                </div>
+                <p className="shrink-0 text-right text-[14px] font-semibold">{formatBirr(s.revenue)}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card className="mt-3">
+        <h3 className="text-[13px] font-semibold text-hint">Time from joining to first payment</h3>
+        <Breakdown rows={JOIN_TO_PAY_BUCKETS.map((b) => [BUCKET_LABEL[b], p.joinToPay.buckets[b]] as [string, number])} />
+        <p className="mt-3 text-[12px] text-hint">People whose first payment was in this range.</p>
+      </Card>
+
+      <Card className="mt-3 p-0">
+        <h3 className="px-4 pt-3.5 text-[13px] font-semibold text-hint">What they buy</h3>
+        {p.products.length === 0 ? (
+          <p className="px-4 pb-3.5 pt-2 text-[13px] text-hint">None in this range.</p>
+        ) : (
+          <ul className="mt-1 divide-y divide-separator-subtle">
+            {p.products.map((r) => (
+              <Row
+                key={`${r.plan}-${r.period}`}
+                label={productLabel(r.plan, r.period)}
+                sub={`${n(r.paid)} of ${n(r.checkouts)} went through (${pct(r.paid, r.checkouts)})`}
+                value={formatBirr(r.revenue)}
+              />
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card className="mt-3 p-0">
+        <h3 className="px-4 pt-3.5 text-[13px] font-semibold text-hint">Wallets</h3>
+        {p.methods.length === 0 ? (
+          <p className="px-4 pb-3.5 pt-2 text-[13px] text-hint">None in this range.</p>
+        ) : (
+          <ul className="mt-1 divide-y divide-separator-subtle">
+            {p.methods.map((r) => (
+              <Row key={r.method} label={r.method} sub={`${n(r.paid)} of ${n(r.checkouts)} went through`} value={pct(r.paid, r.checkouts)} />
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      {p.failures.length > 0 && (
+        <Card className="mt-3 p-0">
+          <h3 className="px-4 pt-3.5 text-[13px] font-semibold text-hint">Why payments failed</h3>
+          <ul className="mt-1 divide-y divide-separator-subtle">
+            {p.failures.map((r) => (
+              <Row key={r.reason} label={r.reason} value={n(r.count)} wrap />
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      <Card className="mt-3 p-0">
+        <h3 className="px-4 pt-3.5 text-[13px] font-semibold text-hint">Bot promos</h3>
+        {p.promos.length === 0 ? (
+          <p className="px-4 pb-3.5 pt-2 text-[13px] text-hint">No promos sent in this range.</p>
+        ) : (
+          <ul className="mt-1 divide-y divide-separator-subtle">
+            {p.promos.map((r) => (
+              <Row key={r.kind} label={PROMO_LABEL[r.kind] ?? r.kind} sub={`${n(r.sent)} sent · paid within 24 h`} value={`${n(r.paid24h)} · ${pct(r.paid24h, r.sent)}`} />
+            ))}
+          </ul>
+        )}
+      </Card>
+    </Section>
+  );
+}
+
+function Row({ label, sub, value, wrap }: { label: string; sub?: string; value: string; wrap?: boolean }) {
+  return (
+    <li className="flex items-center gap-3 px-4 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className={cx("text-[14px] font-medium", wrap ? "break-words text-[13px] font-normal" : "truncate")}>{label}</p>
+        {sub && <p className="truncate text-[12px] text-hint">{sub}</p>}
+      </div>
+      <p className="shrink-0 text-right text-[14px] font-semibold">{value}</p>
+    </li>
   );
 }
 

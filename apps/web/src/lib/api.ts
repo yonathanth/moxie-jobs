@@ -93,8 +93,8 @@ export const api = {
     request<ResolveTermResponse>("/taxonomy/resolve", { method: "POST", token, body: JSON.stringify(body) }),
   me: (token: string) => request<MeDto>("/me", { token }),
   /** Activity for Admin → Analytics. keepalive: it still goes out when the page closes (e.g. opening the source). */
-  track: (token: string, kind: Exclude<UserEventKind, "app_open">, jobId?: string) =>
-    request<void>("/me/events", { method: "POST", token, keepalive: true, body: JSON.stringify({ kind, jobId }) }),
+  track: (token: string, kind: Exclude<UserEventKind, "app_open">, jobId?: string, ref?: string) =>
+    request<void>("/me/events", { method: "POST", token, keepalive: true, body: JSON.stringify({ kind, jobId, ref }) }),
   prepareAppShare: (token: string, kind: ShareAppKind) => request<{ id: string }>("/share/app", { method: "POST", token, body: JSON.stringify({ kind }) }),
   prepareJobShare: (token: string, jobId: string) => request<{ id: string }>(`/jobs/${jobId}/share`, { method: "POST", token }),
   setCvContact: (token: string, body: CvContact) => request<MeDto>("/me/cv-contact", { method: "PUT", token, body: JSON.stringify(body) }),

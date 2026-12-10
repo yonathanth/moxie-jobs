@@ -67,7 +67,7 @@ export default function PlansPage() {
 
   const buy = (plan: PaidPlan) => {
     haptic.select();
-    setPending({ kind: "plan", plan, period });
+    setPending({ kind: "plan", plan, period, source: "plans_page" });
   };
 
   return (
@@ -109,7 +109,7 @@ export default function PlansPage() {
           disabled={false}
           onBuy={(pack) => {
             haptic.select();
-            setPending({ kind: "pack", pack });
+            setPending({ kind: "pack", pack, source: "plans_page" });
           }}
         />
       </section>

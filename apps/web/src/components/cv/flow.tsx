@@ -144,7 +144,7 @@ export function PackPay({ purchase, onPaid, onCancel }: { purchase: PackPurchase
   if (!pack) return <Skeleton className="h-72 rounded-2xl" />;
   return (
     <PayWithChapa
-      purchase={{ kind: "pack", pack: purchase.pack, cvId: purchase.cvId }}
+      purchase={{ kind: "pack", pack: purchase.pack, cvId: purchase.cvId, source: "cv_flow" }}
       amount={pack.price}
       label={`${CV_PACK_CONTENTS[purchase.pack].name} CV pack`}
       onPaid={() => {

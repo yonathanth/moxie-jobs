@@ -34,6 +34,7 @@ import { useAfterPayment } from "@/components/miniapp/AfterPayment";
 import { usePricing } from "@/components/miniapp/hooks";
 import { useSession } from "@/components/miniapp/session";
 import { formatBirr, paywallTagline, planBenefits, savingVsMonthly } from "@/lib/plans";
+import { api } from "@/lib/api";
 import { haptic } from "@/lib/telegram";
 import { PayWithChapa } from "./PayWithChapa";
 import { Portal } from "./Portal";
@@ -164,7 +165,7 @@ export function usePaywall(): Paywall {
 }
 
 export function PaywallProvider({ children }: { children: React.ReactNode }) {
-  const { me } = useSession();
+  const { me, token } = useSession();
   const pricing = usePricing();
   const [open, setOpen] = useState<{ reason: PaywallReason; plans: PaidPlan[]; options?: GateOptions } | null>(null);
 
@@ -176,9 +177,11 @@ export function PaywallProvider({ children }: { children: React.ReactNode }) {
       if (plans.length === 0) return false;
       haptic.error();
       setOpen({ reason, plans, options });
+      // Stats: which paywalls people see (Admin, payment-stats.sql). Never blocks the sheet.
+      if (token) api.track(token, "paywall_view", undefined, reason).catch(() => undefined);
       return true;
     },
-    [me, limitsOf],
+    [me, token, limitsOf],
   );
 
   return (
@@ -269,6 +272,7 @@ function PaywallSheet({
           )}
           {step.kind === "paying" && pricing && (
             <PayingStep
+              reason={reason}
               plan={step.plan}
               period={step.period}
               amount={pricing.prices[step.plan][step.period]}
@@ -512,6 +516,7 @@ function PeriodStep({
 
 /** Pays inside the Mini App, then applies the plan and returns the user to what they wanted. */
 function PayingStep({
+  reason,
   plan,
   period,
   amount,
@@ -519,6 +524,7 @@ function PayingStep({
   onBack,
   onClose,
 }: {
+  reason: PaywallReason;
   plan: PaidPlan;
   period: Period;
   amount: number;
@@ -529,7 +535,7 @@ function PayingStep({
   const { applyPayment } = useAfterPayment();
   return (
     <PayWithChapa
-      purchase={{ kind: "plan", plan, period }}
+      purchase={{ kind: "plan", plan, period, source: `paywall:${reason}` }}
       amount={amount}
       label={`${PLAN_NAME[plan]} · ${PERIOD_LABEL[period]}`}
       onCancel={onBack}

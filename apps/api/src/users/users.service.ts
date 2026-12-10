@@ -46,9 +46,9 @@ export class UsersService {
 
   /**
    * Activity for Admin → Analytics. app_open: at most one per 30 min; job_view: at most one per job per 10 min;
-   * source_click: every press. Never throws (tracking must not break the app).
+   * source_click and paywall_view (ref = the reason): every time. Never throws (tracking must not break the app).
    */
-  async recordEvent(userId: string, kind: UserEventKind, jobId?: string): Promise<void> {
+  async recordEvent(userId: string, kind: UserEventKind, jobId?: string, ref?: string): Promise<void> {
     try {
       const within = kind === "app_open" ? 30 * 60_000 : kind === "job_view" ? 10 * 60_000 : 0;
       if (within) {
@@ -58,7 +58,7 @@ export class UsersService {
         });
         if (recent) return;
       }
-      await this.prisma.userEvent.create({ data: { userId, kind, jobId: jobId ?? null } });
+      await this.prisma.userEvent.create({ data: { userId, kind, jobId: jobId ?? null, ref: ref ?? null } });
     } catch {
       // ignore
     }

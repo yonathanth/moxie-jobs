@@ -346,6 +346,7 @@ const EVENT_LABEL: Record<string, { icon: LucideIcon; label: string }> = {
   app_open: { icon: LogIn, label: "Opened the app" },
   job_view: { icon: Eye, label: "Viewed a job" },
   source_click: { icon: ExternalLink, label: "Opened the source" },
+  paywall_view: { icon: Crown, label: "Saw the paywall" },
 };
 
 function MiniStat({ label, value, sub }: { label: string; value: number; sub: string }) {

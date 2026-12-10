@@ -143,7 +143,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     const pay = await this.payWith(req);
     const amount = resolvePrices(await this.settings.get())[req.plan][req.period];
     const payment = await this.prisma.payment.create({
-      data: { userId: user.id, plan: req.plan, period: req.period, amount, provider: "chapa", paymentVia: pay.method },
+      data: { userId: user.id, plan: req.plan, period: req.period, amount, provider: "chapa", paymentVia: pay.method, source: req.source ?? null },
     });
     return this.startCharge(user, payment, pay.phone);
   }
@@ -158,7 +158,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     const pay = await this.payWith(req);
     const amount = resolveCvPackPrices(await this.settings.get())[req.pack];
     const payment = await this.prisma.payment.create({
-      data: { userId: user.id, plan: req.pack, period: "one_time", amount, cvDocumentId: req.cvId ?? null, provider: "chapa", paymentVia: pay.method },
+      data: { userId: user.id, plan: req.pack, period: "one_time", amount, cvDocumentId: req.cvId ?? null, provider: "chapa", paymentVia: pay.method, source: req.source ?? null },
     });
     return this.startCharge(user, payment, pay.phone);
   }

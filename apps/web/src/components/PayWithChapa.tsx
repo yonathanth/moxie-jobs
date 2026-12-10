@@ -21,7 +21,8 @@ import { Button, ErrorText, IconTile, Skeleton, Spinner } from "./ui";
  * provides the sheet, modal or page around it.
  */
 
-export type Purchase = { kind: "plan"; plan: PaidPlan; period: BillingPeriod } | { kind: "pack"; pack: CvPackId; cvId?: string };
+/** source: where the checkout started, saved on the payment for stats ("paywall:<reason>", "plans_page", "cv_flow"). */
+export type Purchase = ({ kind: "plan"; plan: PaidPlan; period: BillingPeriod } | { kind: "pack"; pack: CvPackId; cvId?: string }) & { source?: string };
 
 const SAVED_KEY = "mj:pay";
 
@@ -153,8 +154,8 @@ function PayForm({
       },
       onError: () => haptic.error(),
     };
-    if (purchase.kind === "plan") plan.mutate({ plan: purchase.plan, period: purchase.period, method: method.id, phone: number }, done);
-    else pack.mutate({ pack: purchase.pack, cvId: purchase.cvId, method: method.id, phone: number }, done);
+    if (purchase.kind === "plan") plan.mutate({ plan: purchase.plan, period: purchase.period, method: method.id, phone: number, source: purchase.source }, done);
+    else pack.mutate({ pack: purchase.pack, cvId: purchase.cvId, method: method.id, phone: number, source: purchase.source }, done);
   };
 
   return (

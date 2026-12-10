@@ -91,6 +91,8 @@ export const HOSTED_METHOD = "hosted";
 export interface PayWith {
   method: string;
   phone: string;
+  /** Where the checkout was started, for stats: "paywall:<reason>", "plans_page", "cv_flow". */
+  source?: string;
 }
 
 /** Buy a CV pack; with cvId, one of its credits unlocks that CV straight away. */
@@ -399,7 +401,11 @@ export interface AdminUserDetail extends AdminUserRow {
 }
 
 /** Mini App activity we record (`UserEvent.kind`). */
-export const USER_EVENT_KINDS = ["app_open", "job_view", "source_click"] as const;
+/** paywall_view: the paywall sheet opened (UserEvent.ref = its reason). */
+export const USER_EVENT_KINDS = ["app_open", "job_view", "source_click", "paywall_view"] as const;
+
+/** Checkout sources and paywall reasons: lowercase words, "_" and ":" only. */
+export const TRACKING_TAG = /^[a-z][a-z_:]{0,39}$/;
 export type UserEventKind = (typeof USER_EVENT_KINDS)[number];
 
 export const ANALYTICS_RANGES = [7, 30, 90] as const;
@@ -444,6 +450,33 @@ export interface AdminAnalyticsDto {
   funnel: { joined: number; setUp: number; viewedJob: number; clickedSource: number; madeCv: number; paid: number };
   series: AnalyticsDay[];
   topJobs: { id: string; title: string; company: string | null; views: number; clicks: number }[];
+  payments: AnalyticsPayments;
+}
+
+/** Joined → first paid payment buckets, in order. */
+export const JOIN_TO_PAY_BUCKETS = ["lt10m", "lt1h", "lt1d", "lt3d", "lt7d", "lt30d", "gte30d"] as const;
+export type JoinToPayBucket = (typeof JOIN_TO_PAY_BUCKETS)[number];
+
+/** Admin → Analytics → Payments: real checkouts (never admin grants) started in the range. */
+export interface AnalyticsPayments {
+  checkouts: number;
+  paid: number;
+  /** failed + cancelled (abandoned). */
+  failed: number;
+  pending: number;
+  /**
+   * Per place a checkout started (`Payment.source`: "paywall:<reason>", "plans_page", "cv_flow"; "untracked" = before tracking),
+   * with paywall views (`UserEvent` paywall_view) for paywall sources.
+   */
+  bySource: { source: string; views: number; viewers: number; checkouts: number; paid: number; payers: number; revenue: number }[];
+  /** People whose FIRST paid payment fell in the range: time since they joined. */
+  joinToPay: { buckets: Record<JoinToPayBucket, number>; payers: number; medianHours: number | null };
+  /** plan + period ("pro month", "cv_pack_m one_time"). */
+  products: { plan: string; period: string; checkouts: number; paid: number; revenue: number }[];
+  methods: { method: string; checkouts: number; paid: number }[];
+  failures: { reason: string; count: number }[];
+  /** Bot marketing messages sent in the range, and how many of those people paid within 24 h. */
+  promos: { kind: string; sent: number; paid24h: number }[];
 }
 
 export interface AdminGrantPlan {
