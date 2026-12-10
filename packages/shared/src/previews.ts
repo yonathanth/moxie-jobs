@@ -148,15 +148,19 @@ function body(job: PreviewJob, ending: string[], byHirer = false): string {
   return [head, "", esc(cut(previewSentence(job), 400)), ...(fact ? ["", fact] : []), "", ...ending].join("\n");
 }
 
-const proLine = (l: PreviewLinks) => `<b>${link(startApp(l, "plans"), "Subscribe")}</b> to see who's hiring and apply.`;
-const proButton = (l: PreviewLinks): InlineButton[][] => {
-  const row = appButton(l, "Subscribe to see details", "/app/plans");
+/**
+ * Subscribe opens THAT job with the paywall already open (reason premium_job / daily_cap), and after paying they land
+ * on it unlocked: /app/jobs/<id>?subscribe=1, or the startapp link pay_<id> (routed by `startRoute`).
+ */
+const proLine = (l: PreviewLinks, jobId: string) => `<b>${link(startApp(l, `pay_${jobId}`), "Subscribe")}</b> to see who's hiring and apply.`;
+const proButton = (l: PreviewLinks, jobId: string): InlineButton[][] => {
+  const row = appButton(l, "Subscribe to see details", `/app/jobs/${jobId}?subscribe=1`);
   return row.length ? [row] : [];
 };
 
 /** A match over the free daily limit: what it is, not who or how to apply. Opens in the app tomorrow. */
 export function overLimitPreview(job: PreviewJob, dailyCap: number, l: PreviewLinks): { text: string; buttons: InlineButton[][] } {
-  return { text: body(job, [`You've reached your ${dailyCap} free jobs for today.`, proLine(l)]), buttons: proButton(l) };
+  return { text: body(job, [`You've reached your ${dailyCap} free jobs for today.`, proLine(l, job.id)]), buttons: proButton(l, job.id) };
 }
 
 /** An NGO, international organization, embassy, international company or abroad job the free plan doesn't include: a picture preview. */
@@ -165,8 +169,8 @@ export function kindMatchPreview(
   l: PreviewLinks,
 ): { image: string; caption: string; buttons: InlineButton[][] } {
   const kind = kindOf(job);
-  const caption = body(job, [`${kind ? KIND_JOBS[kind] : "These jobs"} are for subscribers.`, proLine(l)], true);
-  return { image: `/og/msg/premium?job=${job.id}`, caption, buttons: proButton(l) };
+  const caption = body(job, [`${kind ? KIND_JOBS[kind] : "These jobs"} are for subscribers.`, proLine(l, job.id)], true);
+  return { image: `/og/msg/premium?job=${job.id}`, caption, buttons: proButton(l, job.id) };
 }
 
 /**

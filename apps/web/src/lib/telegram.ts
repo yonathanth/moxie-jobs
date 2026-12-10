@@ -14,6 +14,9 @@ export interface TelegramWebApp {
   /** Bot API 8.0+: sends a message the bot prepared (savePreparedInlineMessage) to a chat the user picks. */
   shareMessage?(msgId: string, callback?: (sent: boolean) => void): void;
   isVersionAtLeast?(version: string): boolean;
+  /** Bot API 8.0+: "activated" / "deactivated" when the Mini App comes back to the front or goes to the background. */
+  onEvent?(event: string, cb: () => void): void;
+  offEvent?(event: string, cb: () => void): void;
   /** Opens a link in the in-app or external browser (payments must not open inside the Mini App). */
   openLink(url: string, options?: { try_instant_view?: boolean }): void;
   setHeaderColor?(color: string): void;
@@ -88,8 +91,16 @@ export function startRoute(): string | null {
     const initData = readInitData();
     if (!param && initData) param = new URLSearchParams(initData).get("start_param");
   } catch {}
+  return routeForStartParam(param);
+}
+
+/** A startapp value to its page (job_<id>, pay_<id>, or a START_APP_ROUTES key); null for anything else. */
+export function routeForStartParam(param: string | null): string | null {
   const job = /^job_([0-9a-f-]{36})$/i.exec(param ?? "");
   if (job) return `/app/jobs/${job[1]}`;
+  // "Subscribe" on a locked-job preview: that job with the paywall open (job page, ?subscribe=1).
+  const pay = /^pay_([0-9a-f-]{36})$/i.exec(param ?? "");
+  if (pay) return `/app/jobs/${pay[1]}?subscribe=1`;
   return param && param in START_APP_ROUTES ? START_APP_ROUTES[param as keyof typeof START_APP_ROUTES] : null;
 }
 

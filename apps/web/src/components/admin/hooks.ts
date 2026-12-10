@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AnalyticsRange, CreatorCreate, CreatorPatch, CreatorPayoutRequest, AdminGrantPlan, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
+import type { AdminFeedbackCreate, AnalyticsRange, CreatorCreate, CreatorPatch, CreatorPayoutRequest, AdminGrantPlan, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
 import { api } from "@/lib/api";
 import { useSession } from "../miniapp/session";
 
@@ -172,4 +172,39 @@ export function useSendWinback() {
 export function useTestWinback() {
   const { token } = useSession();
   return useMutation({ mutationFn: () => api.admin.winbackTest(token) });
+}
+
+/* ---------- Feedback (star ratings) ---------- */
+
+export function useFeedbackRounds() {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["admin", "feedback"], queryFn: () => api.admin.feedbackRounds(token), staleTime: 15_000 });
+}
+
+export function useFeedbackRound(id: string | null) {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["admin", "feedback", id], queryFn: () => api.admin.feedbackRound(token, id!), enabled: !!id, staleTime: 15_000 });
+}
+
+export function useFeedbackAudience(audience: AdminFeedbackCreate["audience"]) {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["admin", "feedback-audience", audience], queryFn: () => api.admin.feedbackAudience(token, audience), staleTime: 30_000 });
+}
+
+export function useStartFeedback() {
+  const { token } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AdminFeedbackCreate) => api.admin.feedbackCreate(token, body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "feedback"] }),
+  });
+}
+
+export function useStopFeedback() {
+  const { token } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.admin.feedbackStop(token, id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "feedback"] }),
+  });
 }

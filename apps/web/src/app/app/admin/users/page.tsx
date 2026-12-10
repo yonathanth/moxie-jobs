@@ -37,7 +37,8 @@ const JOINED_CHIPS: [UsersFilter["joined"], string][] = [
 export default function UsersPage() {
   const [filter, setFilter] = useState<UsersFilter>({ q: "", plan: "all", status: "all", joined: "" });
   const [qInput, setQInput] = useState("");
-  const [openId, setOpenId] = useState<string | null>(null);
+  // ?user=<id> (e.g. from a review in Admin → Feedback) opens that person's sheet.
+  const [openId, setOpenId] = useState<string | null>(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("user")));
   const users = useAdminUsers(filter);
   const items = users.data?.pages.flatMap((p) => p.items) ?? [];
   const total = users.data?.pages[0]?.total ?? 0;

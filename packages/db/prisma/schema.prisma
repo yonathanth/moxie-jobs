@@ -60,6 +60,7 @@ model User {
   savedJobs      SavedJob[]
   promoLogs      PromoLog[]
   events         UserEvent[]
+  feedback       FeedbackResponse[]
   // Set when this user is a creator (they see their link's stats in Profile).
   creatorAccount Creator?         @relation("CreatorAccount")
 
@@ -535,4 +536,40 @@ model CvDocument {
   updatedAt     DateTime  @updatedAt
 
   @@index([userId, createdAt])
+}
+
+/// A rating round started by an admin (Admin → Feedback): people in `audience` see a 1–5 star pop-up
+/// with a comment box the next time they open the Mini App. One round is active at a time.
+model FeedbackRequest {
+  id        String             @id @default(uuid())
+  question  String
+  /// BROADCAST_AUDIENCES: everyone | free | paid | no_cv | not_set_up
+  audience  String
+  /// active | stopped
+  status    String             @default("active")
+  /// Telegram id of the admin who started it.
+  createdBy String?
+  createdAt DateTime           @default(now())
+  stoppedAt DateTime?
+  responses FeedbackResponse[]
+
+  @@index([status, createdAt])
+}
+
+/// One person in a round: shown → answered (stars, optional comment) or skipped ("Not now", asked once more later).
+model FeedbackResponse {
+  id          String          @id @default(uuid())
+  requestId   String
+  userId      String
+  request     FeedbackRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stars       Int?
+  comment     String?
+  shownAt     DateTime        @default(now())
+  skips       Int             @default(0)
+  skippedAt   DateTime?
+  answeredAt  DateTime?
+
+  @@unique([requestId, userId])
+  @@index([requestId, answeredAt])
 }

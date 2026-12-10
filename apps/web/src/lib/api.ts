@@ -40,6 +40,11 @@ import type {
   BroadcastRequest,
   BroadcastResult,
   WinbackCatchUpDto,
+  AdminFeedbackCreate,
+  AdminFeedbackDetail,
+  AdminFeedbackRound,
+  FeedbackAnswer,
+  FeedbackPromptDto,
   ShareAppKind,
   AdminCreatorDetail,
   AdminCreatorRow,
@@ -96,6 +101,11 @@ export const api = {
   /** Activity for Admin → Analytics. keepalive: it still goes out when the page closes (e.g. opening the source). */
   track: (token: string, kind: Exclude<UserEventKind, "app_open">, jobId?: string, ref?: string) =>
     request<void>("/me/events", { method: "POST", token, keepalive: true, body: JSON.stringify({ kind, jobId, ref }) }),
+  /** The star-rating pop-up (Admin → Feedback). */
+  feedbackPrompt: (token: string) => request<{ prompt: FeedbackPromptDto | null }>("/me/feedback", { token }),
+  feedbackShown: (token: string, id: string) => request<void>(`/me/feedback/${id}/shown`, { method: "POST", token }),
+  feedbackSkip: (token: string, id: string) => request<void>(`/me/feedback/${id}/skip`, { method: "POST", token }),
+  feedbackAnswer: (token: string, id: string, body: FeedbackAnswer) => request<void>(`/me/feedback/${id}`, { method: "POST", token, body: JSON.stringify(body) }),
   prepareAppShare: (token: string, kind: ShareAppKind) => request<{ id: string }>("/share/app", { method: "POST", token, body: JSON.stringify({ kind }) }),
   prepareJobShare: (token: string, jobId: string) => request<{ id: string }>(`/jobs/${jobId}/share`, { method: "POST", token }),
   setCvContact: (token: string, body: CvContact) => request<MeDto>("/me/cv-contact", { method: "PUT", token, body: JSON.stringify(body) }),
@@ -138,6 +148,11 @@ export const api = {
     winbackPreview: (token: string) => request<WinbackCatchUpDto>("/admin/winback", { token }),
     winbackSend: (token: string) => request<WinbackCatchUpDto>("/admin/winback", { method: "POST", token }),
     winbackTest: (token: string) => request<{ sent: boolean }>("/admin/winback/test", { method: "POST", token }),
+    feedbackRounds: (token: string) => request<AdminFeedbackRound[]>("/admin/feedback", { token }),
+    feedbackRound: (token: string, id: string) => request<AdminFeedbackDetail>(`/admin/feedback/${id}`, { token }),
+    feedbackAudience: (token: string, audience: AdminFeedbackCreate["audience"]) => request<{ count: number }>(`/admin/feedback/audience?audience=${audience}`, { token }),
+    feedbackCreate: (token: string, body: AdminFeedbackCreate) => request<AdminFeedbackRound>("/admin/feedback", { method: "POST", token, body: JSON.stringify(body) }),
+    feedbackStop: (token: string, id: string) => request<void>(`/admin/feedback/${id}/stop`, { method: "POST", token }),
     creators: (token: string) => request<AdminCreatorRow[]>("/admin/creators", { token }),
     creator: (token: string, id: string) => request<AdminCreatorDetail>(`/admin/creators/${id}`, { token }),
     createCreator: (token: string, body: CreatorCreate) =>

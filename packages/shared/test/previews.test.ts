@@ -13,8 +13,8 @@ const job = {
   deadline: new Date("2026-12-05T09:00:00Z"),
   salary: "25,000 Br",
 };
-const proButton = [[{ text: "Subscribe to see details", web_app: { url: "https://jobs.example.app/app/plans" } }]];
-const proLink = `<b><a href="https://t.me/gurshajobsbot?startapp=plans">Subscribe</a></b> to see who's hiring and apply.`;
+const proButton = [[{ text: "Subscribe to see details", web_app: { url: "https://jobs.example.app/app/jobs/j1?subscribe=1" } }]];
+const proLink = `<b><a href="https://t.me/gurshajobsbot?startapp=pay_j1">Subscribe</a></b> to see who's hiring and apply.`;
 
 describe("previews", () => {
   it("names who is hiring without naming them, one kind at a time", () => {

@@ -102,7 +102,7 @@ export function premiumPromo(job: { id: string; title: string; kind: string | nu
       "",
       "Subscribe to see the employer and how to apply, and get jobs like this the moment they're posted.",
     ].join("\n"),
-    buttons: [[{ text: "See the job", path: `/app/jobs/${job.id}` }, { text: "Subscribe to see details", path: "/app/plans" }]],
+    buttons: [[{ text: "See the job", path: `/app/jobs/${job.id}` }, { text: "Subscribe to see details", path: `/app/jobs/${job.id}?subscribe=1` }]],
   };
 }
 

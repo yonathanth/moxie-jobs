@@ -63,6 +63,24 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
     if (token) api.track(token, "job_view", job.id).catch(() => undefined);
   }, [token, job.id]);
 
+  // "Subscribe to see details" on a bot preview opens /app/jobs/<id>?subscribe=1: the paywall right away, and after
+  // paying they're brought back here with the job unlocked. Already unlocked (paid since): just the job.
+  const [wantsSubscribe] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("subscribe") === "1");
+  useEffect(() => {
+    if (!wantsSubscribe) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("subscribe")) {
+      params.delete("subscribe");
+      const rest = params.toString();
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
+    }
+    if (!job.locked) return;
+    const t = setTimeout(() => paywall.gate(job.lockReason === "daily_limit" ? "daily_cap" : "premium_job", { then: `/app/jobs/${job.id}` }), 400);
+    return () => clearTimeout(t);
+    // Once, when the job first shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job.id]);
+
   // "Get a custom-made CV for this job": the same modal as on the CV tab. ?cv=1 (from the bot) opens it right away.
   const cvList = useCvList();
   const [tailoring, setTailoring] = useState(wantsCv);

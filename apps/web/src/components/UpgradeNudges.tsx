@@ -6,6 +6,7 @@ import { PLAN_NAME, type MeDto } from "@ethio/shared";
 import { useSession } from "./miniapp/session";
 import { usePaywall, type PaywallReason } from "./paywall";
 import { formatDate } from "@/lib/plans";
+import { markPopupShown, popupShownThisOpen } from "@/lib/popups";
 
 /**
  * Upgrade pop-ups at chosen moments, instead of banners: at most one per app
@@ -127,7 +128,7 @@ const write = (k: string, v: number) => {
   } catch {}
 };
 
-let shownThisOpen = false;
+// One pop-up per app open, shared with the star rating (lib/popups).
 
 /** Set when onboarding finishes; the welcome pop-up shows once on the feed and clears it. */
 const WELCOME_KEY = "welcome";
@@ -151,17 +152,17 @@ export function UpgradeNudges() {
   // Once, right after onboarding: a few seconds after the feed opens, what subscribing gives them.
   // Exempt from the first-day and quiet rules (it's the only pop-up they'll see that day).
   useEffect(() => {
-    if (shownThisOpen || isOpen || !welcome.enabled || pathname !== "/app/jobs" || !read(WELCOME_KEY)) return;
+    if (popupShownThisOpen() || isOpen || !welcome.enabled || pathname !== "/app/jobs" || !read(WELCOME_KEY)) return;
     const timer = setTimeout(() => {
       // Only once, whatever happens: a paid or beta user (no plan to sell) just clears it.
       write(WELCOME_KEY, 0);
-      if (gate("welcome")) shownThisOpen = true;
+      if (gate("welcome")) markPopupShown();
     }, welcome.delayMs);
     return () => clearTimeout(timer);
   }, [pathname, gate, isOpen, welcome.enabled, welcome.delayMs]);
 
   useEffect(() => {
-    if (shownThisOpen || isOpen || !me.onboarded || !SHOW_ON.has(pathname) || (welcome.enabled && read(WELCOME_KEY))) return;
+    if (popupShownThisOpen() || isOpen || !me.onboarded || !SHOW_ON.has(pathname) || (welcome.enabled && read(WELCOME_KEY))) return;
     const timer = setTimeout(() => {
       const now = Date.now();
       // Local dev view (/app?as=free): show on every load so it can be checked.
@@ -178,7 +179,7 @@ export function UpgradeNudges() {
       if (!dev && now - read(nudge.key) < nudge.every) return;
       if (!dev && nudge.quiet && now - read("any") < QUIET_AFTER_ANY) return;
       if (!gate(nudge.reason, { title: nudge.title, body: nudge.body, then: nudge.then })) return;
-      shownThisOpen = true;
+      markPopupShown();
       write(nudge.key, now);
       write("any", now);
     }, DELAY_MS);

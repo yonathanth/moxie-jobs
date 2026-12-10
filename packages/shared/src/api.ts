@@ -673,3 +673,55 @@ export interface WinbackCatchUpDto {
   /** Its picture (web path, /og/msg/retry?…), null after sending. */
   exampleImage: string | null;
 }
+
+/* ---------- Feedback (star ratings) ---------- */
+
+/** The rating pop-up a user should see now (GET /me/feedback), or null. */
+export interface FeedbackPromptDto {
+  id: string;
+  question: string;
+}
+
+export interface FeedbackAnswer {
+  stars: 1 | 2 | 3 | 4 | 5;
+  comment?: string;
+}
+
+/** Admin → Feedback: one rating round and its numbers. */
+export interface AdminFeedbackRound {
+  id: string;
+  question: string;
+  audience: (typeof FEEDBACK_AUDIENCES)[number];
+  status: "active" | "stopped";
+  createdAt: string;
+  stoppedAt: string | null;
+  /** People who saw the pop-up at least once. */
+  shown: number;
+  answered: number;
+  /** Tapped "Not now" and haven't answered. */
+  skipped: number;
+  average: number | null;
+}
+
+export interface AdminFeedbackDetail extends AdminFeedbackRound {
+  /** How many gave each number of stars (index 0 = 1 star). */
+  stars: [number, number, number, number, number];
+  /** Answers, newest first. */
+  responses: {
+    id: string;
+    stars: number;
+    comment: string | null;
+    answeredAt: string;
+    user: { id: string; name: string; username: string | null; plan: Plan; joinedAt: string };
+  }[];
+}
+
+export interface AdminFeedbackCreate {
+  question: string;
+  audience: (typeof FEEDBACK_AUDIENCES)[number];
+}
+
+export const DEFAULT_FEEDBACK_QUESTION = "How is Gursha Jobs working for you?";
+
+/** Who a rating round can go to (the pop-up shows on the main tabs, so only people who finished setup). */
+export const FEEDBACK_AUDIENCES = ["everyone", "free", "paid", "no_cv"] as const satisfies readonly BroadcastAudience[];

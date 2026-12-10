@@ -9,6 +9,8 @@ import { UpgradeNudges } from "../UpgradeNudges";
 import { AfterPaymentProvider } from "./AfterPayment";
 import { AlertsGate } from "./AlertsGate";
 import { Prefetch } from "./Prefetch";
+import { ResumeRouter } from "./ResumeRouter";
+import { RatingPrompt } from "./RatingPrompt";
 import { SessionGate } from "./session";
 import { prepareWebApp } from "@/lib/telegram";
 
@@ -42,6 +44,8 @@ export function MiniAppProvider({ children }: { children: React.ReactNode }) {
             <Prefetch />
             <UpgradeNudges />
             <AlertsGate />
+            <ResumeRouter />
+            <RatingPrompt />
           </PaywallProvider>
         </AfterPaymentProvider>
       </SessionGate>
