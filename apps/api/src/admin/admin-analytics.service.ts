@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@ethio/db";
-import { JOIN_TO_PAY_BUCKETS, type AdminAnalyticsDto, type AnalyticsDay, type AnalyticsPayments, type AnalyticsRange, type FailedPaymentPeople, type JoinToPayBucket } from "@ethio/shared";
+import { applyRoute, JOIN_TO_PAY_BUCKETS, type AdminAnalyticsDto, type AnalyticsDay, type AnalyticsPayments, type AnalyticsRange, type FailedPaymentPeople, type JoinToPayBucket } from "@ethio/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { eatDayStart } from "./admin-users.service";
 
@@ -165,7 +165,17 @@ export class AdminAnalyticsService {
       trackingSince: firstEvent?.createdAt.toISOString() ?? null,
       active: { today: activeToday, yesterday: Math.max(activeYesterdayEvents, seenYesterday), d7: active7, d30: active30 },
       users: { total, newToday, newInRange, setUp, blocked, paused, paidActive },
-      engagement: { jobViews, jobViewers, sourceClicks, sourceClickers, alerts, alertsToday, savedJobs },
+      engagement: {
+        jobViews,
+        jobViewers,
+        sourceClicks,
+        sourceClickers,
+        applyClicks: await p.userEvent.count({ where: { kind: "apply_click", createdAt: { gte: from } } }),
+        alerts,
+        alertsToday,
+        savedJobs,
+      },
+      applyRoutes: await this.applyRoutes(from),
       cvs: {
         total: cvTotal,
         today: cvToday,
@@ -200,6 +210,17 @@ export class AdminAnalyticsService {
         clicks: Number(t.clicks),
       })),
     };
+  }
+
+  /** New jobs (first seen since `from`, not hidden) by the job page's main button (`applyRoute`). */
+  private async applyRoutes(from: Date): Promise<AdminAnalyticsDto["applyRoutes"]> {
+    const jobs = await this.prisma.job.findMany({
+      where: { firstSeenAt: { gte: from }, status: { in: ["active", "expired"] } },
+      select: { applyMethod: true, applyUrl: true, applyEmail: true, applyTelegram: true, applyPhone: true, sourceUrl: true },
+    });
+    const out = { link: 0, email: 0, phone: 0, source: 0 };
+    for (const j of jobs) out[applyRoute(j).kind]++;
+    return out;
   }
 
   /** Payments block: real checkouts started since `from` (admin grants never count). Read-only raw SQL. */

@@ -201,7 +201,7 @@ export class AdminService {
     }));
   }
 
-  async updateSource(id: string, patch: { isActive?: boolean; trust?: number; linkPriority?: number; title?: string }): Promise<void> {
+  async updateSource(id: string, patch: { isActive?: boolean; trust?: number; linkPriority?: number; title?: string; type?: string }): Promise<void> {
     const exists = await this.prisma.source.findUnique({ where: { id }, select: { id: true } });
     if (!exists) throw new NotFoundException("Source not found");
     await this.prisma.source.update({ where: { id }, data: patch });

@@ -111,8 +111,24 @@ function Body({ a }: { a: AdminAnalyticsDto }) {
           <Stat label="Jobs saved" value={n(a.engagement.savedJobs)} />
         </div>
         <p className="mt-2 px-1 text-[12px] text-hint">
-          Click-through: {pct(a.engagement.sourceClicks, a.engagement.jobViews)} of job views open the source.
+          Click-through: {pct(a.engagement.sourceClicks + a.engagement.applyClicks, a.engagement.jobViews)} of job views open the source or apply directly (
+          {n(a.engagement.applyClicks)} direct Apply / email / call taps).
         </p>
+        <Card className="mt-3">
+          <h3 className="text-[13px] font-semibold text-hint">New jobs in {range}: how people can apply</h3>
+          <Breakdown
+            rows={[
+              ["Employer's link or Telegram", a.applyRoutes.link],
+              ["By email", a.applyRoutes.email],
+              ["By phone", a.applyRoutes.phone],
+              ["Only via the original post", a.applyRoutes.source],
+            ]}
+          />
+          <p className="mt-3 text-[12px] text-hint">
+            The first three get a direct Apply button. &ldquo;Only via the original post&rdquo; sends people to the source, which may be a job board
+            or aggregator.
+          </p>
+        </Card>
       </Section>
 
       <Section title="CVs">

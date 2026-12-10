@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BILLING_PERIODS, MAX_LIMITS, PAID_PLANS, PLANS } from "@ethio/shared";
+import { BILLING_PERIODS, MAX_LIMITS, PAID_PLANS, PLANS, SOURCE_TYPES } from "@ethio/shared";
 
 /** Pure admin helpers and input schemas. Unit-tested. */
 
@@ -74,6 +74,7 @@ export const sourcePatchSchema = z
     isActive: z.boolean(),
     trust: z.number().min(0).max(1),
     linkPriority: z.number().int().min(0).max(100),
+    type: z.enum(SOURCE_TYPES),
     title: z.string().trim().min(1).max(120),
   })
   .partial()

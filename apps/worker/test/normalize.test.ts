@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { extractedJobSchema } from "../src/ai/schema";
-import { applyRank, chooseSourceUrl, isJobBoardUrl, jobSlug, normalizeJob, roleBriefOf } from "../src/pipeline/normalize";
+import { applyRank, chooseSourceUrl, effectiveLinkPriority, isJobBoardUrl, jobSlug, normalizeJob, roleBriefOf } from "../src/pipeline/normalize";
 
 const taxonomy = {
   professionToFunction: new Map([
@@ -165,5 +165,27 @@ describe("roleBriefOf", () => {
     expect(roleBriefOf("  ")).toBeNull();
     expect(roleBriefOf(null)).toBeNull();
     expect(roleBriefOf("x".repeat(200))).toBeNull();
+  });
+});
+
+describe("apply routes that are really listings", () => {
+  const boards = { hosts: ["hahu.jobs", "jobsite.et"], handles: ["HahuJobs", "ethiojobshubs"] };
+  it("drops another source's website and channel as the apply route", () => {
+    const viaSite = normalizeJob(job({ apply: { method: "url", url: "https://jobsite.et/jobs/1", email: null, telegram: null, phone: null, notes: null } }), { source, post, taxonomy, now: NOW, boards })!;
+    expect(viaSite.applyUrl).toBeNull();
+    expect(viaSite.applyMethod).toBe("source");
+    const viaChannel = normalizeJob(job({ apply: { method: "telegram", url: null, email: null, telegram: "@hahujobs", phone: null, notes: null } }), { source, post, taxonomy, now: NOW, boards })!;
+    expect(viaChannel.applyTelegram).toBeNull();
+    expect(viaChannel.applyMethod).toBe("source");
+  });
+  it("keeps the employer's own link and contact", () => {
+    const d = normalizeJob(job({ apply: { method: "url", url: "https://careers.ethiopianairlines.com/apply", email: null, telegram: null, phone: null, notes: null } }), { source, post, taxonomy, now: NOW, boards })!;
+    expect(d.applyMethod).toBe("url");
+    const t = normalizeJob(job({ apply: { method: "telegram", url: null, email: null, telegram: "@AcmeHR", phone: null, notes: null } }), { source, post, taxonomy, now: NOW, boards })!;
+    expect(t.applyTelegram).toBe("AcmeHR");
+  });
+  it("an employer's own channel wins the link", () => {
+    expect(effectiveLinkPriority({ type: "employer", linkPriority: 10 })).toBeGreaterThan(effectiveLinkPriority({ type: "original", linkPriority: 90 }));
+    expect(effectiveLinkPriority({ type: "original", linkPriority: 90 })).toBeGreaterThan(effectiveLinkPriority({ type: "repost", linkPriority: 40 }));
   });
 });

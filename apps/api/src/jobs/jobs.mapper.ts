@@ -1,6 +1,7 @@
 import type { Job, Prisma } from "@ethio/db";
 import {
   applyHowText,
+  applyRoute,
   applyTarget,
   educationText,
   employerLabel,
@@ -88,6 +89,7 @@ export function toCard(job: Job, ctx: CardContext): JobCardDto {
       url: /^https?:\/\//i.test(target.url) ? target.url : null,
       label: target.label,
       how: applyHowText(job),
+      route: applyRoute(job),
     },
     sourceTitle: ctx.sourceTitles.get(job.primarySourceId) ?? null,
     sourceUrl: /^https?:\/\//i.test(job.sourceUrl) ? job.sourceUrl : null,

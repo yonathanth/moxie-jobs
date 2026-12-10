@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowRight, Briefcase, Check, Clock, ExternalLink, FileText, GraduationCap, Lock, MapPin, User, Wallet } from "lucide-react";
+import { ArrowRight, Briefcase, Check, Clock, Copy, ExternalLink, FileText, GraduationCap, Lock, Mail, MapPin, Phone, User, Wallet } from "lucide-react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { TailorCvModal } from "@/components/cv/TailorCvModal";
 import { useCvList } from "@/components/cv/hooks";
@@ -12,7 +12,7 @@ import { SaveButton, ShareButton } from "@/components/jobs/JobActions";
 import { daysLeft, postedAgo } from "@/components/jobs/JobCard";
 import { useBackButton, useJob } from "@/components/miniapp/hooks";
 import { usePaywall } from "@/components/paywall";
-import { Badge, Button, Card, CenteredMessage, Dialog, IconTile, StickyFooter } from "@/components/ui";
+import { Badge, Button, Card, CenteredMessage, Dialog, IconTile, StickyFooter, cx } from "@/components/ui";
 import { useSession } from "@/components/miniapp/session";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/plans";
@@ -203,23 +203,110 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
         </>
       )}
 
-      {!job.locked && sourceUrl && (
-        <StickyFooter>
-          {closed && <p className="text-center text-[13px] text-hint">This job has closed.</p>}
-          <Button
-            variant={closed ? "secondary" : "primary"}
-            onClick={() => {
-              haptic.select();
-              if (token) api.track(token, "source_click", job.id).catch(() => undefined);
-              openExternal(sourceUrl);
-            }}
-          >
-            {job.sourceTitle ? `View on ${job.sourceTitle}` : "View original post"}
-            <ExternalLink className="size-4" />
-          </Button>
-        </StickyFooter>
+      {!job.locked && (sourceUrl || (job.apply && job.apply.route.kind !== "source")) && (
+        <ApplyBar job={job} sourceUrl={sourceUrl} closed={closed} />
       )}
     </main>
+  );
+}
+
+/**
+ * The bottom bar: straight to the employer when we know how (their application page or Telegram, an email, a
+ * phone number), so people don't go through a chain of job-board links; the original post stays as a small
+ * link under it. Without a direct route, the original post is the main button (as before).
+ */
+function ApplyBar({ job, sourceUrl, closed }: { job: JobCardDto; sourceUrl: string | null; closed: boolean }) {
+  const { token } = useSession();
+  const [copied, setCopied] = useState(false);
+  const route = job.apply?.route ?? { kind: "source" as const };
+  const track = (kind: "apply_click" | "source_click") => {
+    if (token) api.track(token, kind, job.id).catch(() => undefined);
+  };
+  const openSource = () => {
+    if (!sourceUrl) return;
+    haptic.select();
+    track("source_click");
+    openExternal(sourceUrl);
+  };
+  const copy = (text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      haptic.success();
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    });
+  };
+  const sourceLabel = job.sourceTitle ? `View on ${job.sourceTitle}` : "View original post";
+  const anchor = cx(
+    "inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-semibold transition-colors",
+    closed ? "border border-separator bg-surface text-text" : "bg-ink text-white",
+  );
+
+  return (
+    <StickyFooter>
+      {closed && <p className="text-center text-[13px] text-hint">This job has closed.</p>}
+      {route.kind === "link" ? (
+        <Button
+          variant={closed ? "secondary" : "primary"}
+          onClick={() => {
+            haptic.select();
+            track("apply_click");
+            openExternal(route.url);
+          }}
+        >
+          Apply
+          <ExternalLink className="size-4" />
+        </Button>
+      ) : route.kind === "email" ? (
+        <>
+          <a
+            className={anchor}
+            href={`mailto:${route.email}?subject=${encodeURIComponent(`Application: ${job.title}`)}`}
+            onClick={() => {
+              haptic.select();
+              track("apply_click");
+            }}
+          >
+            <Mail className="size-4" />
+            Apply by email
+          </a>
+          <button type="button" onClick={() => copy(route.email)} className="flex items-center justify-center gap-1.5 text-[13px] text-hint">
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            {copied ? "Copied" : route.email}
+          </button>
+        </>
+      ) : route.kind === "phone" ? (
+        <>
+          <a
+            className={anchor}
+            href={`tel:${route.phone.replace(/[^\d+]/g, "")}`}
+            onClick={() => {
+              haptic.select();
+              track("apply_click");
+            }}
+          >
+            <Phone className="size-4" />
+            Call to apply
+          </a>
+          <button type="button" onClick={() => copy(route.phone)} className="flex items-center justify-center gap-1.5 text-[13px] text-hint">
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            {copied ? "Copied" : route.phone}
+          </button>
+        </>
+      ) : (
+        sourceUrl && (
+          <Button variant={closed ? "secondary" : "primary"} onClick={openSource}>
+            {sourceLabel}
+            <ExternalLink className="size-4" />
+          </Button>
+        )
+      )}
+      {route.kind !== "source" && sourceUrl && (
+        <button type="button" onClick={openSource} className="flex items-center justify-center gap-1 text-[13px] font-medium text-hint">
+          {sourceLabel}
+          <ExternalLink className="size-3" />
+        </button>
+      )}
+    </StickyFooter>
   );
 }
 

@@ -5,7 +5,7 @@ import { log } from "../log";
 import type { PostButton } from "../telegram/message";
 import { createData, findDuplicate, mergeData } from "./dedup";
 import { fetchPageText, pickPageUrl } from "./enrich";
-import { normalizeJob, type JobDraft } from "./normalize";
+import { effectiveLinkPriority, normalizeJob, type JobDraft } from "./normalize";
 import { failPost, finishPost } from "./queue";
 import { loadTaxonomy } from "./taxonomy";
 import { prefilter } from "./text";
@@ -33,6 +33,7 @@ function hasSpecificPath(url: string): boolean {
 export class PostProcessor {
   private priorities = new Map<string, number>();
   private prioritiesAt = 0;
+  private boards: { hosts: string[]; handles: string[] } = { hosts: [], handles: [] };
 
   constructor(
     private readonly extractor: Extractor,
@@ -160,6 +161,7 @@ export class PostProcessor {
     }
 
     // 4. Normalize, dedup, store.
+    const boards = await this.sourceBoards();
     const created: Job[] = [];
     let merged = 0;
     for (const candidate of extraction.jobs) {
@@ -167,6 +169,7 @@ export class PostProcessor {
         source: { id: source.id, handle: source.handle, format: source.format, websiteDomains: source.websiteDomains },
         post: { messageId: post.messageId, postedAt: post.postedAt, links: post.links, buttons, pageUrl },
         taxonomy: taxonomy.ids,
+        boards,
       });
       if (!draft) continue;
       if (partial && !draft.qualityFlags.includes("partial")) draft.qualityFlags.push("partial");
@@ -214,12 +217,25 @@ export class PostProcessor {
     await prisma.jobSighting.createMany({ data: jobIds.map((jobId) => ({ jobId, rawPostId })), skipDuplicates: true });
   }
 
+  /** Refreshed every 5 minutes: link priorities, and every source's websites and channels (never an apply route). */
+  private async loadSources(): Promise<void> {
+    if (Date.now() - this.prioritiesAt <= 5 * 60_000) return;
+    const sources = await prisma.source.findMany({ select: { id: true, type: true, linkPriority: true, handle: true, websiteDomains: true } });
+    this.priorities = new Map(sources.map((s) => [s.id, effectiveLinkPriority(s)]));
+    this.boards = {
+      hosts: [...new Set(sources.flatMap((s) => s.websiteDomains))],
+      handles: sources.flatMap((s) => (s.handle ? [s.handle] : [])),
+    };
+    this.prioritiesAt = Date.now();
+  }
+
   private async sourcePriorities(): Promise<Map<string, number>> {
-    if (Date.now() - this.prioritiesAt > 5 * 60_000) {
-      const sources = await prisma.source.findMany({ select: { id: true, linkPriority: true } });
-      this.priorities = new Map(sources.map((s) => [s.id, s.linkPriority]));
-      this.prioritiesAt = Date.now();
-    }
+    await this.loadSources();
     return this.priorities;
+  }
+
+  private async sourceBoards(): Promise<{ hosts: string[]; handles: string[] }> {
+    await this.loadSources();
+    return this.boards;
   }
 }

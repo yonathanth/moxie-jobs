@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BellOff, Ban, Crown, ExternalLink, Eye, LogIn, Search, X, type LucideIcon } from "lucide-react";
+import { Activity, BellOff, Ban, Crown, ExternalLink, Eye, LogIn, Search, Send, X, type LucideIcon } from "lucide-react";
 import { Portal } from "@/components/Portal";
 import { useEffect, useRef, useState } from "react";
 import { RowsSkeleton } from "@/components/skeletons";
@@ -348,6 +348,7 @@ const EVENT_LABEL: Record<string, { icon: LucideIcon; label: string }> = {
   job_view: { icon: Eye, label: "Viewed a job" },
   source_click: { icon: ExternalLink, label: "Opened the source" },
   paywall_view: { icon: Crown, label: "Saw the paywall" },
+  apply_click: { icon: Send, label: "Tapped Apply" },
 };
 
 function MiniStat({ label, value, sub }: { label: string; value: number; sub: string }) {

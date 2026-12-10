@@ -68,7 +68,7 @@ export function useSourceActions() {
   const done = () => void qc.invalidateQueries({ queryKey: ["admin", "sources"] });
   return {
     patch: useMutation({
-      mutationFn: (a: { id: string; body: { isActive?: boolean; trust?: number; linkPriority?: number } }) => api.admin.patchSource(token, a.id, a.body),
+      mutationFn: (a: { id: string; body: Parameters<typeof api.admin.patchSource>[2] }) => api.admin.patchSource(token, a.id, a.body),
       onSuccess: done,
     }),
     add: useMutation({ mutationFn: (handle: string) => api.admin.addSource(token, handle), onSuccess: done }),

@@ -1,40 +1,12 @@
-import { CITY_IDS } from "@ethio/shared";
+import { CITY_IDS, isJobBoardUrl } from "@ethio/shared";
 import type { ExtractedJob } from "../ai/schema";
 import { FLAG_IDS } from "../ai/schema";
 import { ethiopianToGregorian } from "../lib/ethiopian-calendar";
 import { companyKey } from "./text";
 
-/** Job boards: a link to one of these is the source's page, not the employer's apply link. */
-const JOB_BOARD_HOSTS = [
-  "t.me",
-  "telegram.me",
-  "ethiojobs.net",
-  "hahu.jobs",
-  "geezjobs.com",
-  "effoysira.com",
-  "elelanajobs.com",
-  "kebenajobs.com",
-  "afriworket.com",
-  "etcareers.com",
-  "harmeejobs.com",
-  "reportervacancy.com",
-  "ethiopianreporterjobs.com",
-  "ethioworks.com",
-  "shegerjobs.com",
-  "abayjobs.com",
-  "merihjobs.com",
-  "palmjobs.et",
-  "srafelagi.com",
-];
+// The job-board list and check live in @ethio/shared (the job page uses them too).
+export { isJobBoardUrl } from "@ethio/shared";
 
-export function isJobBoardUrl(url: string, extraHosts: string[] = []): boolean {
-  try {
-    const host = new URL(url).hostname.replace(/^www\./, "");
-    return [...JOB_BOARD_HOSTS, ...extraHosts].some((h) => host === h || host.endsWith(`.${h}`));
-  } catch {
-    return true; // unparseable: don't trust it as an employer link
-  }
-}
 
 export interface SourceContext {
   id: string;
@@ -158,7 +130,14 @@ function resolveEmployerType(extracted: string | null, sourceId: string): string
 
 export function normalizeJob(
   j: ExtractedJob,
-  ctx: { source: SourceContext; post: PostContext; taxonomy: TaxonomyIds; now?: Date },
+  ctx: {
+    source: SourceContext;
+    post: PostContext;
+    taxonomy: TaxonomyIds;
+    now?: Date;
+    /** Every source we follow: their websites and channels are listings, never the employer's apply route. */
+    boards?: { hosts: string[]; handles: string[] };
+  },
 ): JobDraft | null {
   const title = j.title ?? j.raw_title;
   const summary = j.summary?.trim();
@@ -183,9 +162,12 @@ export function normalizeJob(
   // Apply: never treat a job-board page as the employer's link.
   let applyMethod: string = j.apply.method;
   let applyUrl = j.apply.url;
-  if (applyUrl && (isJobBoardUrl(applyUrl, ctx.source.websiteDomains) || !/^https?:\/\//i.test(applyUrl))) applyUrl = null;
+  if (applyUrl && (isJobBoardUrl(applyUrl, [...ctx.source.websiteDomains, ...(ctx.boards?.hosts ?? [])]) || !/^https?:\/\//i.test(applyUrl))) applyUrl = null;
   const applyEmail = j.apply.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(j.apply.email) ? j.apply.email.toLowerCase() : null;
-  const applyTelegram = j.apply.telegram?.replace(/^https?:\/\/t\.me\//i, "").replace(/^@/, "") || null;
+  let applyTelegram = j.apply.telegram?.replace(/^https?:\/\/t\.me\//i, "").replace(/^@/, "") || null;
+  // A channel we follow (a job board or aggregator, or this source itself) isn't the employer's contact.
+  const boardHandles = [ctx.source.handle, ...(ctx.boards?.handles ?? [])].filter((h): h is string => !!h).map((h) => h.toLowerCase());
+  if (applyTelegram && boardHandles.includes(applyTelegram.toLowerCase())) applyTelegram = null;
   if (applyMethod === "url" && !applyUrl) applyMethod = applyEmail ? "email" : "source";
   if (applyMethod === "email" && !applyEmail) applyMethod = applyUrl ? "url" : "source";
   if (applyMethod === "telegram" && !applyTelegram) applyMethod = "source";
@@ -260,4 +242,12 @@ export function roleBriefOf(raw: string | null | undefined): string | null {
   const t = raw?.trim().replace(/^to\s+/i, "").replace(/[.\s]+$/, "").replace(/\s+/g, " ");
   if (!t || t.length < 8 || t.length > 180) return null;
   return t.charAt(0).toLowerCase() + t.slice(1);
+}
+
+/**
+ * Whose link a job keeps when several sources post it (higher wins): an employer's own channel always beats
+ * job boards and copy channels, which keep the order set in Admin → Sources (link priority).
+ */
+export function effectiveLinkPriority(source: { type: string; linkPriority: number }): number {
+  return source.linkPriority + (source.type === "employer" ? 1000 : 0);
 }

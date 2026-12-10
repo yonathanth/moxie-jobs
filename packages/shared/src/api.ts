@@ -1,3 +1,4 @@
+import type { ApplyRoute } from "./apply";
 import type { BillingPeriod, PaidPlan, Plan } from "./enums";
 import type { City } from "./locations";
 import type { CvPackId, CvProduct, PlanLimits, PriceTable } from "./plans";
@@ -189,6 +190,8 @@ export interface JobCardDto {
     label: string;
     /** Email / phone / in-person instructions, when the button can't do it alone. */
     how: string | null;
+    /** The main button on the job page (`applyRoute`): employer link / Telegram, email, phone, or the original post. */
+    route: ApplyRoute;
   } | null;
   sourceTitle: string | null;
   sourceUrl: string | null;
@@ -405,8 +408,8 @@ export interface AdminUserDetail extends AdminUserRow {
 }
 
 /** Mini App activity we record (`UserEvent.kind`). */
-/** paywall_view: the paywall sheet opened (UserEvent.ref = its reason). */
-export const USER_EVENT_KINDS = ["app_open", "job_view", "source_click", "paywall_view"] as const;
+/** paywall_view: the paywall sheet opened (UserEvent.ref = its reason). apply_click: the job page's direct Apply / email / call button. */
+export const USER_EVENT_KINDS = ["app_open", "job_view", "source_click", "paywall_view", "apply_click"] as const;
 
 /** Checkout sources and paywall reasons: lowercase words, "_" and ":" only. */
 export const TRACKING_TAG = /^[a-z][a-z_:]{0,39}$/;
@@ -437,7 +440,9 @@ export interface AdminAnalyticsDto {
   trackingSince: string | null;
   active: { today: number; yesterday: number; d7: number; d30: number };
   users: { total: number; newToday: number; newInRange: number; setUp: number; blocked: number; paused: number; paidActive: number };
-  engagement: { jobViews: number; jobViewers: number; sourceClicks: number; sourceClickers: number; alerts: number; alertsToday: number; savedJobs: number };
+  engagement: { jobViews: number; jobViewers: number; sourceClicks: number; sourceClickers: number; applyClicks: number; alerts: number; alertsToday: number; savedJobs: number };
+  /** New jobs in the range by how people can apply (`applyRoute`): straight to the employer, or only via the post. */
+  applyRoutes: { link: number; email: number; phone: number; source: number };
   cvs: {
     total: number;
     today: number;
@@ -725,3 +730,18 @@ export const DEFAULT_FEEDBACK_QUESTION = "How is Gursha Jobs working for you?";
 
 /** Who a rating round can go to (the pop-up shows on the main tabs, so only people who finished setup). */
 export const FEEDBACK_AUDIENCES = ["everyone", "free", "paid", "no_cv"] as const satisfies readonly BroadcastAudience[];
+
+/**
+ * What kind of source a channel or site is (Admin → Sources). "employer" (an employer's own channel or site) always
+ * wins a job's link over job boards and copy channels; the rest keep their link priority.
+ */
+export const SOURCE_TYPES = ["employer", "original", "niche", "regional", "newspaper", "repost"] as const;
+export type SourceType = (typeof SOURCE_TYPES)[number];
+export const SOURCE_TYPE_LABEL: Record<SourceType, string> = {
+  employer: "Employer's own",
+  original: "Job board",
+  niche: "Niche board",
+  regional: "Regional board",
+  newspaper: "Newspaper",
+  repost: "Copies jobs (aggregator)",
+};

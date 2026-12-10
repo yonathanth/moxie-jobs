@@ -40,6 +40,7 @@ import type {
   BroadcastRequest,
   BroadcastResult,
   WinbackCatchUpDto,
+  SourceType,
   AdminFeedbackCreate,
   AdminFeedbackDetail,
   AdminFeedbackRound,
@@ -137,7 +138,7 @@ export const api = {
     saveSettings: (token: string, body: Partial<AdminSettingsDto>) =>
       request<AdminSettingsDto>("/admin/settings", { method: "PUT", token, body: JSON.stringify(body) }),
     sources: (token: string) => request<AdminSourceDto[]>("/admin/sources", { token }),
-    patchSource: (token: string, id: string, body: { isActive?: boolean; trust?: number; linkPriority?: number; title?: string }) =>
+    patchSource: (token: string, id: string, body: { isActive?: boolean; trust?: number; linkPriority?: number; title?: string; type?: SourceType }) =>
       request<void>(`/admin/sources/${encodeURIComponent(id)}`, { method: "PATCH", token, body: JSON.stringify(body) }),
     users: (token: string, params: string) => request<AdminUsersPage>(`/admin/users?${params}`, { token }),
     user: (token: string, id: string) => request<AdminUserDetail>(`/admin/users/${id}`, { token }),

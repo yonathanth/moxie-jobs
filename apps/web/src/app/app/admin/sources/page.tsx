@@ -4,11 +4,11 @@ import clsx from "clsx";
 import { Globe, Plus, Send } from "lucide-react";
 import { useMemo, useState } from "react";
 import { RowsSkeleton } from "@/components/skeletons";
-import type { AdminSourceDto } from "@ethio/shared";
+import { SOURCE_TYPE_LABEL, SOURCE_TYPES, type AdminSourceDto, type SourceType } from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useAdminSources, useSourceActions } from "@/components/admin/hooks";
 import { postedAgo } from "@/components/jobs/JobCard";
-import { Badge, Button, Card, ErrorText, Toggle } from "@/components/ui";
+import { Badge, Button, Card, Chip, ErrorText, Toggle } from "@/components/ui";
 import { channelHandle } from "@/components/admin/channel";
 import { ApiError } from "@/lib/api";
 import { haptic } from "@/lib/telegram";
@@ -121,7 +121,7 @@ function SourceRow({ s }: { s: AdminSourceDto }) {
         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen((v) => !v)}>
           <p className="truncate text-[14px] font-semibold">{s.title}</p>
           <p className="truncate text-[12px] text-hint">
-            {[s.handle ? `@${s.handle}` : s.kind, `tier ${s.tier}`, s.type].join(" · ")}
+            {[s.handle ? `@${s.handle}` : s.kind, `tier ${s.tier}`, SOURCE_TYPE_LABEL[s.type as SourceType] ?? s.type].join(" · ")}
           </p>
           <p className={clsx("mt-1 text-[12px]", quiet ? "text-accent-strong" : "text-hint")}>
             {s.posts7d} posts · {s.jobs7d} new jobs this week{s.lastPostAt ? ` · last ${postedAgo(s.lastPostAt).toLowerCase()}` : ""}
@@ -145,6 +145,25 @@ function SourceRow({ s }: { s: AdminSourceDto }) {
       </div>
       {open && (
         <div className="mt-3 grid grid-cols-2 gap-2 border-t border-separator-subtle pt-3">
+          <div className="col-span-2">
+            <p className="text-[12px] text-hint">What it is</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {SOURCE_TYPES.map((t) => (
+                <Chip
+                  key={t}
+                  selected={s.type === t}
+                  onClick={() => {
+                    if (s.type === t) return;
+                    haptic.select();
+                    patch.mutate({ id: s.id, body: { type: t } });
+                  }}
+                >
+                  {SOURCE_TYPE_LABEL[t]}
+                </Chip>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] text-hint">An employer&apos;s own channel or site always wins the job&apos;s link over job boards and aggregators.</p>
+          </div>
           <label className="text-[12px] text-hint">
             Trust (0–1)
             <input value={trust} onChange={(e) => setTrust(e.target.value)} inputMode="decimal" className="mt-1 h-9 w-full rounded-lg border border-separator px-2.5 text-[14px] text-text" />
