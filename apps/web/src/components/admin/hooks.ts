@@ -152,3 +152,18 @@ export function useCreatorActions() {
     payout: useMutation({ mutationFn: (a: { id: string; body: CreatorPayoutRequest }) => api.admin.addCreatorPayout(token, a.id, a.body), onSuccess: done }),
   };
 }
+
+/** Failed-payment message for people already lost: who would get it now, and an example. */
+export function useWinbackPreview() {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["admin", "winback"], queryFn: () => api.admin.winbackPreview(token), staleTime: 15_000 });
+}
+
+export function useSendWinback() {
+  const { token } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.admin.winbackSend(token),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "winback"] }),
+  });
+}

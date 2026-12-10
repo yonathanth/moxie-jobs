@@ -3,7 +3,17 @@
 import clsx from "clsx";
 import { Check, ExternalLink, Landmark, ShieldCheck, Smartphone, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { HOSTED_METHOD, type BillingPeriod, type CvPackId, type PaidPlan, type PaymentDto, type PayMethodDto } from "@ethio/shared";
+import {
+  HOSTED_METHOD,
+  payFailReason,
+  payFailTip,
+  payPromptTip,
+  type BillingPeriod,
+  type CvPackId,
+  type PaidPlan,
+  type PaymentDto,
+  type PayMethodDto,
+} from "@ethio/shared";
 import { usePackCheckout } from "@/components/cv/hooks";
 import { useCheckout, usePayMethods, usePayment, usePaymentOtp } from "@/components/miniapp/hooks";
 import { useSession } from "@/components/miniapp/session";
@@ -237,6 +247,7 @@ function PayForm({
       </label>
       )}
       {!isPage && touched && phoneError && <p className="mt-1.5 text-[13px] text-danger">{phoneError}</p>}
+      {!isPage && method && <p className="mt-2 text-[12px] leading-snug text-hint">{payPromptTip(method.id)}</p>}
 
       {error && (
         <div className="mt-3">
@@ -296,6 +307,7 @@ function Approve({
         <XCircle className="size-10 text-danger" />
         <h2 className="mt-3 text-xl font-bold tracking-tight">{state === "cancelled" ? "Payment cancelled" : "Payment didn't go through"}</h2>
         <p className="mt-1.5 text-[15px] text-hint">{status.data?.error ?? "The payment didn't go through."} No money was taken.</p>
+        <p className="mt-2 text-[13px] leading-snug text-hint">{payFailTip(payFailReason(state === "cancelled" ? "cancelled" : status.data?.error), step.method.id)}</p>
         <div className="mt-5 flex w-full flex-col gap-2">
           <Button onClick={onRetry}>Try again</Button>
           <Button variant="ghost" onClick={onCancel}>

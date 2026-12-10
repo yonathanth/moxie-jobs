@@ -4,6 +4,7 @@ import { BackfillWatcher } from "./delivery/backfill";
 import { matchAndQueue } from "./delivery/matcher";
 import { Sender } from "./delivery/sender";
 import { OnboardingNudge } from "./delivery/nudge";
+import { WinBack } from "./delivery/winback";
 import { Promoter } from "./delivery/promo";
 import { MissedDigest } from "./delivery/digest";
 import { Extractor } from "./ai/extract";
@@ -34,12 +35,15 @@ async function main() {
   // Marketing pictures in two daily slots (replaces the old 18:00 summary).
   const promoter = new Promoter();
   const nudge = new OnboardingNudge();
+  // A message a few minutes after a failed checkout (Admin → Settings → Failed payment message).
+  const winback = new WinBack();
   // Free users: the jobs they missed yesterday, every morning.
   const digest = new MissedDigest();
   if (e.DELIVERY_ENABLED) {
     sender.start();
     promoter.start();
     nudge.start();
+    winback.start();
     digest.start();
   }
   else log.warn("delivery disabled (DELIVERY_ENABLED=false): jobs are matched but not sent");
@@ -99,6 +103,7 @@ async function main() {
     promoter.stop();
     digest.stop();
     nudge.stop();
+    winback.stop();
     await sender.stop();
     await prisma.$disconnect();
     process.exit(0);

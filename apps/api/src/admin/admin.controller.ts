@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
 import {
   ADMIN_USER_PLAN_FILTERS,
@@ -8,6 +9,7 @@ import {
   BROADCAST_AUDIENCES,
   BROADCAST_KINDS,
   type BroadcastResult,
+  type WinbackCatchUpDto,
   ADMIN_USER_STATUS_FILTERS,
   PLANS,
   type AdminOverviewDto,
@@ -24,6 +26,7 @@ import { AdminGuard } from "./admin.guard";
 import { approveSchema, settingsUpdateSchema, sourceCreateSchema, sourcePatchSchema } from "./admin.rules";
 import { AdminAnalyticsService } from "./admin-analytics.service";
 import { AdminBroadcastService } from "./admin-broadcast.service";
+import { AdminWinbackService } from "./admin-winback.service";
 import { AdminUsersService } from "./admin-users.service";
 import { AdminService } from "./admin.service";
 
@@ -55,12 +58,27 @@ export class AdminController {
     private readonly users: AdminUsersService,
     private readonly broadcast: AdminBroadcastService,
     private readonly analyticsService: AdminAnalyticsService,
+    private readonly winback: AdminWinbackService,
   ) {}
 
   /** Activity, CVs, revenue and the sign-up funnel over 7 / 30 / 90 days. */
   @Get("analytics")
   analytics(@Query(new ZodValidationPipe(analyticsSchema)) q: z.infer<typeof analyticsSchema>): Promise<AdminAnalyticsDto> {
     return this.analyticsService.analytics(q.days as AnalyticsRange);
+  }
+
+  /** Failed-payment message for people already lost: who would get it, and an example. */
+  @Get("winback")
+  winbackPreview(): Promise<WinbackCatchUpDto> {
+    return this.winback.preview();
+  }
+
+  /** Sends that message to them now (in the background). */
+  @Post("winback")
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 3 } })
+  sendWinback(): Promise<WinbackCatchUpDto> {
+    return this.winback.send();
   }
 
   /** How many people a broadcast would reach. */

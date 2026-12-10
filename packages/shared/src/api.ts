@@ -338,6 +338,7 @@ export interface AdminSettingsDto {
   unpaidCvCap: number;
   creators: { earnMonths: number };
   welcomePaywall: { enabled: boolean; delaySeconds: number };
+  winback: { enabled: boolean; delayMinutes: number };
 }
 
 export const ADMIN_USER_PLAN_FILTERS = ["all", "free", "pro", "career", "expired"] as const;
@@ -661,4 +662,12 @@ export interface BroadcastRequest {
 export interface BroadcastResult {
   /** People who will get it (1 for a test). */
   count: number;
+}
+
+/** Admin → Analytics: the failed-payment message for people already lost (catch-up). */
+export interface WinbackCatchUpDto {
+  /** People it would go to now (or, after sending, is going to). */
+  eligible: number;
+  /** The message one of them would get (HTML), null when nobody or after sending. */
+  example: string | null;
 }

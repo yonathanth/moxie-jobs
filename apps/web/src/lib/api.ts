@@ -39,6 +39,7 @@ import type {
   BroadcastAudience,
   BroadcastRequest,
   BroadcastResult,
+  WinbackCatchUpDto,
   ShareAppKind,
   AdminCreatorDetail,
   AdminCreatorRow,
@@ -134,6 +135,8 @@ export const api = {
       request<AdminUserDetail>(`/admin/users/${id}/plan`, { method: "POST", token, body: JSON.stringify(body) }),
     broadcastAudience: (token: string, audience: BroadcastAudience) => request<BroadcastResult>(`/admin/broadcast/audience?audience=${audience}`, { token }),
     broadcast: (token: string, body: BroadcastRequest) => request<BroadcastResult>("/admin/broadcast", { method: "POST", token, body: JSON.stringify(body) }),
+    winbackPreview: (token: string) => request<WinbackCatchUpDto>("/admin/winback", { token }),
+    winbackSend: (token: string) => request<WinbackCatchUpDto>("/admin/winback", { method: "POST", token }),
     creators: (token: string) => request<AdminCreatorRow[]>("/admin/creators", { token }),
     creator: (token: string, id: string) => request<AdminCreatorDetail>(`/admin/creators/${id}`, { token }),
     createCreator: (token: string, body: CreatorCreate) =>

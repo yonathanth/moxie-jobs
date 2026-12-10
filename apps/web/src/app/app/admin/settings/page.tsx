@@ -8,13 +8,14 @@ import { useAdminSettings, useSaveSettings } from "@/components/admin/hooks";
 import { Button, Chip, ChipGroup, ErrorText, Section, StickyFooter, Toggle } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 
-type Draft = Pick<AdminSettingsDto, "betaAllPro" | "unpaidJobs" | "delivery" | "creators" | "welcomePaywall">;
+type Draft = Pick<AdminSettingsDto, "betaAllPro" | "unpaidJobs" | "delivery" | "creators" | "welcomePaywall" | "winback">;
 const toDraft = (s: AdminSettingsDto): Draft => ({
   betaAllPro: s.betaAllPro,
   unpaidJobs: s.unpaidJobs,
   delivery: s.delivery,
   creators: s.creators,
   welcomePaywall: s.welcomePaywall,
+  winback: s.winback,
 });
 
 export default function SettingsAdminPage() {
@@ -74,6 +75,29 @@ export default function SettingsAdminPage() {
           />
         </div>
         <p className="mt-3 text-[12px] text-hint">Not shown during the beta or to people who already pay.</p>
+      </Section>
+
+      <Section title="Failed payment message" description="A bot message after someone's payment fails, saying why, with a Try again button.">
+        <Toggle
+          label="Send the failed payment message"
+          description={
+            draft.winback.enabled
+              ? "On: sent once, if they haven't paid or tried again by then."
+              : "Off: no message after a failed payment."
+          }
+          checked={draft.winback.enabled}
+          onChange={(enabled) => set({ winback: { ...draft.winback, enabled } })}
+        />
+        <div className="mt-3">
+          <NumberField
+            label="Minutes after the failed try (5 to 120)"
+            value={draft.winback.delayMinutes}
+            min={5}
+            max={120}
+            onChange={(delayMinutes) => set({ winback: { ...draft.winback, delayMinutes } })}
+          />
+        </div>
+        <p className="mt-3 text-[12px] text-hint">At most once a week per person, never during quiet hours or to people who blocked the bot.</p>
       </Section>
 
       <Section title="Unpaid & volunteer jobs" description="Internships without pay, volunteer roles and other unpaid positions.">

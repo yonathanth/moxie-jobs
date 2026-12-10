@@ -55,6 +55,7 @@ export const settingsUpdateSchema = z
     unpaidCvCap: z.number().int().min(0).max(20),
     creators: z.object({ earnMonths: z.number().int().min(0).max(120) }).strict(),
     welcomePaywall: z.object({ enabled: z.boolean(), delaySeconds: z.number().min(0).max(60) }).strict(),
+    winback: z.object({ enabled: z.boolean(), delayMinutes: z.number().int().min(5).max(120) }).strict(),
   })
   .partial()
   .strict();

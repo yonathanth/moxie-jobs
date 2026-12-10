@@ -12,6 +12,7 @@ import {
   PLAN_NAME,
   PLAN_RANK,
   SOLD_PERIODS,
+  parseRetry,
   type BillingPeriod,
   type CvPackId,
   type MeDto,
@@ -38,6 +39,17 @@ export default function PlansPage() {
   const [pending, setPending] = useState<Purchase | null>(null);
 
   useBackButton(() => (pending ? setPending(null) : router.push("/app")));
+
+  // The bot's failed-payment message opens /app/plans?retry=pro_month&src=winback: straight to paying for the same thing.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const retry = parseRetry(params.get("retry"));
+    if (!retry) return;
+    const source = params.get("src") === "winback" ? "winback" : "plans_page";
+    setPending({ ...retry, source });
+    // Once: going back shows the plans, and a reload doesn't reopen it.
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   // "See CV packs" opens /app/plans?show=packs: scroll to the packs once they're on the page. (Not a #hash:
   // Telegram puts its launch data in the hash, so ours would be lost.)

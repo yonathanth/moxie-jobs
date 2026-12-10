@@ -51,6 +51,10 @@ export const settingsSchema = z.object({
   welcomePaywall: z
     .object({ enabled: z.boolean().default(false), delaySeconds: z.number().min(0).max(60).default(3.5) })
     .default({ enabled: false, delaySeconds: 3.5 }),
+  /** The bot message after a failed checkout (worker `delivery/winback.ts`): on/off and how many minutes after the failure. */
+  winback: z
+    .object({ enabled: z.boolean().default(false), delayMinutes: z.number().int().min(5).max(120).default(10) })
+    .default({ enabled: false, delayMinutes: 10 }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 

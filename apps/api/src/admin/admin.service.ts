@@ -149,6 +149,7 @@ export class AdminService {
       unpaidCvCap: s.unpaidCvCap,
       creators: s.creators,
       welcomePaywall: s.welcomePaywall,
+      winback: s.winback,
     };
   }
 

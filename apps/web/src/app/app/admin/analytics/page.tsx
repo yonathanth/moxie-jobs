@@ -18,9 +18,9 @@ import {
   type Plan,
 } from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { useAdminAnalytics } from "@/components/admin/hooks";
+import { useAdminAnalytics, useSendWinback, useWinbackPreview } from "@/components/admin/hooks";
 import { RowsSkeleton } from "@/components/skeletons";
-import { Card, Chip, cx } from "@/components/ui";
+import { Button, Card, Chip, cx, ErrorText } from "@/components/ui";
 import { formatBirr } from "@/lib/plans";
 
 const n = (x: number) => x.toLocaleString("en-US");
@@ -204,6 +204,7 @@ const SOURCE_LABEL: Record<string, string> = {
   "paywall:welcome": "Welcome pop-up",
   plans_page: "Plans page",
   cv_flow: "CV flow (packs)",
+  winback: "Failed payment message",
   untracked: "Before tracking",
 };
 
@@ -223,6 +224,7 @@ const PROMO_LABEL: Record<string, string> = {
   packs: "CV packs",
   cap: "Alert limit",
   setup: "Setup reminder",
+  winback: "Failed payment message",
   premium: "Premium job",
   renew_soon: "Renewal (before)",
   renew_lapsed: "Renewal (ended)",
@@ -403,7 +405,73 @@ function FailedPeopleCard({ f }: { f: FailedPaymentPeople }) {
           <Breakdown rows={f.lostWallets.map((r) => [r.method, r.count] as [string, number])} />
         </>
       )}
+
+      <WinbackCatchUp />
     </Card>
+  );
+}
+
+/**
+ * The failed-payment message (the worker sends it automatically a few minutes after a failure) for people
+ * whose last try in the last 30 days failed: who would get it, the message one of them gets, then send.
+ */
+function WinbackCatchUp() {
+  const preview = useWinbackPreview();
+  const send = useSendWinback();
+  const [confirm, setConfirm] = useState(false);
+  const [sentTo, setSentTo] = useState<number | null>(null);
+  const eligible = preview.data?.eligible ?? 0;
+
+  return (
+    <div className="mt-5 border-t border-separator-subtle pt-4">
+      <h3 className="text-[13px] font-semibold text-hint">Message them now</h3>
+      {sentTo !== null ? (
+        <p className="mt-2 text-[13px]">Sending to {n(sentTo)} {sentTo === 1 ? "person" : "people"}. It shows in Bot promos as &ldquo;Failed payment message&rdquo;.</p>
+      ) : preview.isPending ? (
+        <p className="mt-2 text-[13px] text-hint">Checking who can get it…</p>
+      ) : preview.isError ? (
+        <ErrorText>{preview.error.message}</ErrorText>
+      ) : eligible === 0 ? (
+        <p className="mt-2 text-[13px] text-hint">
+          Nobody right now. People whose last try failed get it automatically a few minutes later; each person gets it at most once a week.
+        </p>
+      ) : (
+        <>
+          <p className="mt-2 text-[13px]">
+            {n(eligible)} {eligible === 1 ? "person" : "people"} whose last try in the last 30 days failed can get the failed payment message, with a Try again
+            button that opens the same plan or pack. The wording depends on why it failed. One example:
+          </p>
+          {preview.data?.example && (
+            <div
+              className="mt-2 whitespace-pre-line rounded-xl bg-pill px-3.5 py-3 text-[13px] leading-snug"
+              // Built by the API from fixed text (wallet and plan names escaped).
+              dangerouslySetInnerHTML={{ __html: preview.data.example }}
+            />
+          )}
+          {send.error && <ErrorText>{send.error.message}</ErrorText>}
+          <div className="mt-3 flex flex-col gap-2">
+            {confirm ? (
+              <>
+                <Button
+                  variant="accent"
+                  loading={send.isPending}
+                  onClick={() => send.mutate(undefined, { onSuccess: (r) => setSentTo(r.eligible) })}
+                >
+                  Yes, send to {n(eligible)} {eligible === 1 ? "person" : "people"}
+                </Button>
+                <Button variant="ghost" onClick={() => setConfirm(false)} disabled={send.isPending}>
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <Button variant="secondary" onClick={() => setConfirm(true)}>
+                Send the message
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
