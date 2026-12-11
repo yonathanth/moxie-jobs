@@ -12,27 +12,23 @@ import { Card, IconTile, PageHeader, Screen, type IconTone } from "@/components/
 
 type Flow = "create" | "improve" | "tailor";
 
-/** Tailoring needs a CV: with none yet, Create (it ends with "Tailor this CV to a job?", in the same call). */
-const flowFor = (f: Flow, cvCount: number): Flow => (f === "tailor" && cvCount === 0 ? "create" : f);
-
 export default function CvsPage() {
   const list = useCvList();
   const router = useRouter();
   const [flow, setFlow] = useState<Flow | null>(null);
-  const open = (f: Flow, cvCount: number) => setFlow(flowFor(f, cvCount));
   // A share link (?new=create|improve|tailor) opens the matching flow once the list (its quota) is in.
   useEffect(() => {
     if (!list.data) return;
     const want = new URLSearchParams(window.location.search).get("new");
     if (want === "create" || want === "improve" || want === "tailor") {
-      setFlow(flowFor(want, list.data.items.length));
+      setFlow(want);
       router.replace("/app/cvs");
     }
   }, [list.data, router]);
   // The modal needs the quota (what it costs); before the list loads, the page version works the same.
   const start = (f: Flow) => {
     haptic.select();
-    if (list.data) open(f, list.data.items.length);
+    if (list.data) setFlow(f);
     else router.push(`/app/cvs/new?mode=${f === "tailor" ? "create" : f}`);
   };
   return (

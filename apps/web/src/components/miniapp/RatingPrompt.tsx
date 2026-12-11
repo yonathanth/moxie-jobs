@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import type { FeedbackPromptDto } from "@ethio/shared";
 import { Portal } from "@/components/Portal";
 import { usePaywall } from "@/components/paywall";
-import { Button } from "@/components/ui";
+import { Button, ModalActions } from "@/components/ui";
 import { api } from "@/lib/api";
 import { markPopupShown, popupShownThisOpen } from "@/lib/popups";
 import { haptic } from "@/lib/telegram";
@@ -89,7 +89,9 @@ function RatingDialog({ prompt, onClose }: { prompt: FeedbackPromptDto; onClose:
   return (
     <Portal>
       <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 animate-[fade-in_0.2s_ease-out]">
-        <div role="dialog" aria-modal="true" aria-labelledby="rating-title" className="w-full max-w-sm rounded-3xl bg-surface p-6 text-center shadow-[0_24px_60px_-20px_rgba(15,17,21,0.45)]">
+        <div role="dialog" aria-modal="true" aria-labelledby="rating-title" className="flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col overflow-hidden rounded-3xl bg-surface text-center shadow-[0_24px_60px_-20px_rgba(15,17,21,0.45)]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="modal-body !pt-6">
           {thanked ? (
             <div className="flex flex-col items-center py-3">
               <CheckCircle2 className="size-10 text-emerald-600" />
@@ -139,16 +141,18 @@ function RatingDialog({ prompt, onClose }: { prompt: FeedbackPromptDto; onClose:
                 />
               )}
 
-              <div className="mt-5 flex flex-col gap-2">
+              <ModalActions className="!gap-2">
                 <Button variant="accent" disabled={!stars} loading={sending} onClick={() => void send()}>
                   Send
                 </Button>
                 <Button variant="ghost" onClick={notNow} disabled={sending}>
                   Not now
                 </Button>
-              </div>
+              </ModalActions>
             </>
           )}
+          </div>
+          </div>
         </div>
       </div>
     </Portal>

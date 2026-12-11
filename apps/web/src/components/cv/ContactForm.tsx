@@ -6,7 +6,7 @@ import type { CvContact } from "@ethio/shared";
 import { ApiError } from "@/lib/api";
 import { useSaveCvContact } from "../miniapp/hooks";
 import { useSession } from "../miniapp/session";
-import { Button, ErrorText, StickyFooter } from "../ui";
+import { Button, ErrorText, ModalActions, StickyFooter } from "../ui";
 
 /** Name from Telegram as a starting point ("Dev" is the local dev login, not a name). */
 function telegramName(first: string | null, last: string | null): string {
@@ -118,10 +118,10 @@ export function ContactForm({ submitLabel, onSaved, sticky }: { submitLabel: str
           {button}
         </StickyFooter>
       ) : (
-        <>
+        <ModalActions className="!mt-1">
           {error}
-          <div className="mt-1">{button}</div>
-        </>
+          {button}
+        </ModalActions>
       )}
     </div>
   );

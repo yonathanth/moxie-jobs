@@ -310,17 +310,29 @@ export function Dialog({
     <Portal>
       <div className="fixed inset-0 z-50 flex items-center justify-center px-6" role="dialog" aria-modal="true" aria-labelledby={labelId}>
         <button type="button" tabIndex={-1} aria-label={onClose ? "Close" : undefined} onClick={onClose} disabled={!onClose} className="absolute inset-0 cursor-default bg-black/40 animate-[fade-in_0.2s_ease-out]" />
-        <div className="relative w-full max-w-sm rounded-3xl bg-surface p-6 text-center shadow-[0_20px_60px_-20px_rgba(15,17,21,0.4)] animate-[sheet-up_0.24s_ease-out]">
-          {icon && <div className="flex justify-center">{icon}</div>}
-          <h2 id={labelId} className={cx("text-[22px] font-bold leading-tight tracking-tight", icon && "mt-4")}>
-            {title}
-          </h2>
-          {body && <div className="mt-2 text-[15px] text-hint">{body}</div>}
-          {children && <div className="mt-6 flex flex-col gap-2">{children}</div>}
+        <div className="relative flex max-h-[calc(100dvh-3rem)] w-full max-w-sm flex-col overflow-hidden rounded-3xl bg-surface text-center shadow-[0_20px_60px_-20px_rgba(15,17,21,0.4)] animate-[sheet-up_0.24s_ease-out]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="modal-body !pt-6">
+              {icon && <div className="flex justify-center">{icon}</div>}
+              <h2 id={labelId} className={cx("text-[22px] font-bold leading-tight tracking-tight", icon && "mt-4")}>
+                {title}
+              </h2>
+              {body && <div className="mt-2 text-[15px] text-hint">{body}</div>}
+              {children && <ModalActions className="!mt-6 !gap-2">{children}</ModalActions>}
+            </div>
+          </div>
         </div>
       </div>
     </Portal>
   );
+}
+
+/**
+ * The action buttons of a modal, sheet or dialog step: pinned to the bottom while the
+ * content above scrolls. Use inside FlowModal, Sheet (or Sheet's `footer`) and Dialog.
+ */
+export function ModalActions({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("modal-actions", className)}>{children}</div>;
 }
 
 /** A bottom sheet over the page (score details, template picker, user details). */
@@ -337,7 +349,9 @@ export function Sheet({ title, onClose, children, footer }: { title: ReactNode; 
             <X className="size-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(20px,env(safe-area-inset-bottom))]">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className={cx("sheet-body", footer && "!pb-5")}>{children}</div>
+        </div>
         {footer && <div className="border-t border-separator px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">{footer}</div>}
       </div>
     </div>

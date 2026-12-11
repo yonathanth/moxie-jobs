@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { BroadcastAudience, BroadcastKind } from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useBroadcast, useBroadcastAudience } from "@/components/admin/hooks";
-import { Button, Card, Chip, ChipGroup, ErrorText, Section, Sheet, StickyFooter, cx } from "@/components/ui";
+import { Button, Card, Chip, ChipGroup, ErrorText, ModalActions, Section, Sheet, StickyFooter, cx } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 
 /**
@@ -142,14 +142,14 @@ export default function BroadcastPage() {
           <p className="text-[15px] text-hint">
             {KINDS.find((k) => k.id === kind)?.title} goes to {n.toLocaleString("en-US")} {n === 1 ? "person" : "people"} ({AUDIENCES.find((a) => a.id === audience)?.label.toLowerCase()}). This can&apos;t be undone.
           </p>
-          <div className="mt-5 flex flex-col gap-2">
+          <ModalActions className="!gap-2">
             <Button loading={send.isPending && !send.variables?.test} onClick={() => run(false)}>
               Send to {n.toLocaleString("en-US")}
             </Button>
             <Button variant="ghost" onClick={() => setConfirm(false)}>
               Cancel
             </Button>
-          </div>
+          </ModalActions>
         </Sheet>
       )}
     </AdminShell>

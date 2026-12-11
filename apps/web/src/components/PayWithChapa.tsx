@@ -20,7 +20,7 @@ import { useSession } from "@/components/miniapp/session";
 import { localPhone } from "@/lib/phone";
 import { formatBirr } from "@/lib/plans";
 import { getWebApp, haptic } from "@/lib/telegram";
-import { Button, ErrorText, IconTile, Skeleton, Spinner } from "./ui";
+import { Button, ErrorText, IconTile, ModalActions, Skeleton, Spinner } from "./ui";
 
 /**
  * Paying inside the Mini App (Chapa direct charge, no redirect):
@@ -254,18 +254,18 @@ function PayForm({
           <ErrorText>{error.message}</ErrorText>
         </div>
       )}
-      <div className="mt-5 flex flex-col gap-2">
+      <ModalActions className="!gap-2">
         <Button variant="accent" loading={busy} disabled={!method} onClick={pay}>
           {isPage ? `Continue to payment page · ${formatBirr(amount)}` : `Pay ${formatBirr(amount)}`}
         </Button>
         <Button variant="ghost" onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-      </div>
-      <p className="mt-2 flex items-center justify-center gap-1.5 text-center text-xs text-hint">
-        <ShieldCheck className="size-3.5 shrink-0" />
-        {isPage ? "Secure payment by Chapa." : "Secure payment by Chapa. You approve it on your phone."}
-      </p>
+        <p className="flex items-center justify-center gap-1.5 text-center text-xs text-hint">
+          <ShieldCheck className="size-3.5 shrink-0" />
+          {isPage ? "Secure payment by Chapa." : "Secure payment by Chapa. You approve it on your phone."}
+        </p>
+      </ModalActions>
     </div>
   );
 }
@@ -308,12 +308,12 @@ function Approve({
         <h2 className="mt-3 text-xl font-bold tracking-tight">{state === "cancelled" ? "Payment cancelled" : "Payment didn't go through"}</h2>
         <p className="mt-1.5 text-[15px] text-hint">{status.data?.error ?? "The payment didn't go through."} No money was taken.</p>
         <p className="mt-2 text-[13px] leading-snug text-hint">{payFailTip(payFailReason(state === "cancelled" ? "cancelled" : status.data?.error), step.method.id)}</p>
-        <div className="mt-5 flex w-full flex-col gap-2">
+        <ModalActions className="!gap-2 self-stretch">
           <Button onClick={onRetry}>Try again</Button>
           <Button variant="ghost" onClick={onCancel}>
             Not now
           </Button>
-        </div>
+        </ModalActions>
       </div>
     );
   }
@@ -372,14 +372,14 @@ function Approve({
         </div>
       )}
 
-      <div className="mt-5 flex w-full flex-col gap-2">
+      <ModalActions className="!gap-2 self-stretch">
         <Button variant="secondary" onClick={onRetry}>
           {isOtp ? "Didn't get a code? Start again" : "Didn't get it? Start again"}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-      </div>
+      </ModalActions>
     </div>
   );
 }
@@ -414,9 +414,9 @@ function OnPayPage({
         <XCircle className="size-10 text-danger" />
         <h2 className="mt-3 text-xl font-bold tracking-tight">{state === "cancelled" ? "Payment cancelled" : "Payment didn't go through"}</h2>
         <p className="mt-1.5 text-[15px] text-hint">{status.data?.error ?? "The payment didn't go through."} No money was taken.</p>
-        <div className="mt-5 flex w-full flex-col gap-2">
+        <ModalActions className="!gap-2 self-stretch">
           <Button onClick={onRetry}>Try again</Button>
-        </div>
+        </ModalActions>
       </div>
     );
   }
@@ -444,7 +444,7 @@ function OnPayPage({
         <Spinner size="xs" />
         Waiting for the payment…
       </div>
-      <div className="mt-5 flex w-full flex-col gap-2">
+      <ModalActions className="!gap-2 self-stretch">
         <Button variant="secondary" onClick={() => openPayPage(step.url)}>
           <ExternalLink className="size-4" />
           Open the payment page again
@@ -452,7 +452,7 @@ function OnPayPage({
         <Button variant="ghost" onClick={onRetry}>
           Pay another way
         </Button>
-      </div>
+      </ModalActions>
     </div>
   );
 }

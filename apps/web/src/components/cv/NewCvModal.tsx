@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, CheckCircle2, ChevronRight, Compass, FileText, Target, Upload, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Check, CheckCircle2, ChevronRight, Compass, FileText, PenLine, Target, Upload, X, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { CvGenerateRequest, CvQuotaDto, CvSummaryDto } from "@ethio/shared";
@@ -11,7 +11,7 @@ import { useBackButton, usePayment } from "../miniapp/hooks";
 import { useSession } from "../miniapp/session";
 import { MoxieLoader } from "../moxie";
 import { Portal } from "../Portal";
-import { Button, ErrorText, IconTile, cx, type IconTone } from "../ui";
+import { Button, ErrorText, IconTile, ModalActions, cx, type IconTone } from "../ui";
 import { ApiError } from "@/lib/api";
 import { haptic } from "@/lib/telegram";
 
@@ -57,10 +57,13 @@ export function NewCvModal({
   const importCv = useImportCv();
   const fileInput = useRef<HTMLInputElement>(null);
   const isTailor = flow === "tailor";
-  const firstStep: Step = flow === "create" ? "write" : isTailor ? "pick" : "source";
-  // Tailoring a saved CV reuses its details, so it never asks for them.
-  const [step, setStep] = useState<Step>(me.cvContact || isTailor ? firstStep : "details");
-  const [withDetails] = useState(!me.cvContact && !isTailor);
+  // Tailor: pick one of my CVs, or (no CV yet / "make a new one") write or upload one, made and tailored in one go.
+  const firstStep: Step = flow === "create" ? "write" : isTailor && cvs.length ? "pick" : "source";
+  // Tailoring a saved CV reuses its details; making a new CV asks for them first (once).
+  const needsDetails = !me.cvContact && (!isTailor || cvs.length === 0);
+  const [step, setStep] = useState<Step>(needsDetails ? "details" : firstStep);
+  const [afterDetails, setAfterDetails] = useState<Step>(firstStep);
+  const [withDetails] = useState(needsDetails && !isTailor);
   const [text, setText] = useState("");
   const [focus, setFocus] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
@@ -113,21 +116,30 @@ export function NewCvModal({
     void run(withJob && job ? { ...pending.req, jobText: job } : pending.req);
   };
 
-  const submit = (sourceText: string, back: Step) => {
+  /** A new CV from their words (create) or their CV's text (improve). Tailor: straight on to the job post. */
+  const submit = (sourceText: string, back: Step, as: "create" | "improve" = flow === "improve" ? "improve" : "create") => {
     const c = me.cvContact;
     if (!c) return;
-    askJob(
-      {
-        flow,
-        sourceText,
-        name: c.name,
-        email: c.email ?? undefined,
-        phone: c.phone ?? undefined,
-        location: c.location ?? undefined,
-        focus: focus.trim() || undefined,
-      },
-      back,
-    );
+    const req: CvGenerateRequest = {
+      flow: as,
+      sourceText,
+      name: c.name,
+      email: c.email ?? undefined,
+      phone: c.phone ?? undefined,
+      location: c.location ?? undefined,
+      focus: focus.trim() || undefined,
+    };
+    if (!isTailor) return askJob(req, back);
+    setPending({ req, back });
+    setStep("job-paste");
+  };
+
+  /** Tailor → "Make a new CV for this job": their details first if we don't have them. */
+  const goNew = () => {
+    haptic.select();
+    if (me.cvContact) return setStep("source");
+    setAfterDetails("source");
+    setStep("details");
   };
 
   /** Improve one of their saved CVs: the API reads it (and keeps its design). Tailor: on to the job post. */
@@ -146,7 +158,7 @@ export function NewCvModal({
     setFileName(file.name);
     importCv.mutate(file, {
       onSuccess: (r) => {
-        if (r.text.trim().length >= MIN_SOURCE_CHARS) submit(r.text, "source");
+        if (r.text.trim().length >= MIN_SOURCE_CHARS) submit(r.text, "source", "improve");
         else {
           // Too little came out (e.g. a blurry photo): let them paste it.
           haptic.error();
@@ -185,7 +197,7 @@ export function NewCvModal({
               submitLabel="Continue"
               onSaved={() => {
                 haptic.success();
-                setStep(firstStep);
+                setStep(afterDetails);
               }}
             />
           </>
@@ -203,17 +215,32 @@ export function NewCvModal({
             />
             <MinLengthHint length={text.trim().length} what={"write a few sentences about your work"} />
             <Footer error={error} quota={quota} flow={flow}>
-              <Button variant="accent" disabled={text.trim().length < MIN_SOURCE_CHARS || busy} onClick={() => submit(text, "write")}>
-                Continue
-                <ArrowRight className="size-4" />
-              </Button>
+              {isTailor ? (
+                <div className="flex gap-2">
+                  <Button variant="secondary" className="w-1/3" onClick={() => setStep("source")}>
+                    Back
+                  </Button>
+                  <Button variant="accent" className="flex-1" disabled={text.trim().length < MIN_SOURCE_CHARS || busy} onClick={() => submit(text, "write", "create")}>
+                    Continue
+                    <ArrowRight className="size-4" />
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="accent" disabled={text.trim().length < MIN_SOURCE_CHARS || busy} onClick={() => submit(text, "write")}>
+                  Continue
+                  <ArrowRight className="size-4" />
+                </Button>
+              )}
             </Footer>
           </>
         )}
 
         {step === "source" && (
           <>
-            <StepTitle title="Add your current CV" body="We'll rewrite it to stand out." />
+            <StepTitle
+              title={isTailor ? "First, your CV" : "Add your current CV"}
+              body={isTailor ? "We make it and tailor it to the job, all as one CV." : "We'll rewrite it to stand out."}
+            />
             <input
               ref={fileInput}
               type="file"
@@ -225,17 +252,29 @@ export function NewCvModal({
               }}
             />
             <div className="flex flex-col gap-3">
+              {isTailor && (
+                <OptionCard
+                  icon={PenLine}
+                  tone="accent"
+                  title="Write it"
+                  body="Tell us about your work in plain words"
+                  onClick={() => {
+                    haptic.select();
+                    setStep("write");
+                  }}
+                />
+              )}
               <OptionCard
                 icon={Upload}
                 tone="sky"
-                title="Upload a file"
+                title={isTailor ? "Upload my CV" : "Upload a file"}
                 body="PDF, Word or a photo"
                 onClick={() => {
                   haptic.select();
                   fileInput.current?.click();
                 }}
               />
-              {cvs.length > 0 && (
+              {!isTailor && cvs.length > 0 && (
                 <OptionCard
                   icon={FileText}
                   tone="violet"
@@ -254,6 +293,11 @@ export function NewCvModal({
               </div>
             )}
             <Footer error={error} quota={quota} flow={flow} />
+            {isTailor && cvs.length > 0 && (
+              <button type="button" onClick={() => setStep("pick")} className="mt-4 w-full text-center text-[13px] font-semibold text-hint">
+                Back to my CVs
+              </button>
+            )}
           </>
         )}
 
@@ -286,6 +330,11 @@ export function NewCvModal({
                 </button>
               ))}
             </div>
+            {isTailor && (
+              <button type="button" onClick={goNew} className="mt-3 w-full text-center text-[13px] font-semibold text-accent-strong">
+                Make a new CV for this job instead
+              </button>
+            )}
             {!isTailor && (
               <div className="mt-3">
                 <Field label="Anything to focus on? (optional)" value={focus} onChange={setFocus} placeholder="e.g. aim for a senior role, highlight leadership" />
@@ -334,7 +383,7 @@ export function NewCvModal({
                 <Button variant="secondary" className="w-1/3" onClick={() => setStep("source")}>
                   Back
                 </Button>
-                <Button variant="accent" className="flex-1" disabled={text.trim().length < MIN_SOURCE_CHARS || busy} onClick={() => submit(text, "paste")}>
+                <Button variant="accent" className="flex-1" disabled={text.trim().length < MIN_SOURCE_CHARS || busy} onClick={() => submit(text, "paste", "improve")}>
                   Continue
                   <ArrowRight className="size-4" />
                 </Button>
@@ -356,7 +405,7 @@ export function NewCvModal({
                 body="A CV made for the job matches much more of what employers look for. It's still one CV, nothing extra."
               />
             </div>
-            <div className="flex flex-col gap-2.5">
+            <ModalActions>
               {error && <ErrorText>{error}</ErrorText>}
               <Button
                 variant="accent"
@@ -371,10 +420,10 @@ export function NewCvModal({
               <Button variant="secondary" disabled={busy} onClick={() => finish(false)}>
                 Skip
               </Button>
-              <button type="button" disabled={busy} onClick={() => setStep(pending.back)} className="mt-1 py-1 text-center text-[13px] font-semibold text-hint">
+              <button type="button" disabled={busy} onClick={() => setStep(pending.back)} className="py-1 text-center text-[13px] font-semibold text-hint">
                 Back
               </button>
-            </div>
+            </ModalActions>
           </>
         )}
 
@@ -390,7 +439,7 @@ export function NewCvModal({
             />
             <Footer error={error} quota={quota} flow={flow}>
               <div className="flex gap-2">
-                <Button variant="secondary" className="w-1/3" onClick={() => setStep(isTailor ? "pick" : "job-ask")}>
+                <Button variant="secondary" className="w-1/3" onClick={() => setStep(isTailor ? pending.back : "job-ask")}>
                   Back
                 </Button>
                 <Button variant="accent" className="flex-1" disabled={jobText.trim().length < 3 || busy} onClick={() => finish(true)}>
@@ -438,13 +487,13 @@ export function NewCvModal({
                   setStep("job-paste");
                 }}
               />
-              {isTailor ? (
+              {pending?.req.flow === "tailor" ? (
                 cvs.length > 1 && <OptionCard icon={FileText} tone="violet" title="Try another of my CVs" onClick={() => setStep("pick")} />
               ) : (
                 <OptionCard
                   icon={FileText}
                   tone="emerald"
-                  title={flow === "create" ? "Make my CV without a job" : "Improve my CV without a job"}
+                  title={pending?.req.flow === "improve" ? "Improve my CV without a job" : "Make my CV without a job"}
                   onClick={() => finish(false)}
                 />
               )}
@@ -509,8 +558,9 @@ export function FlowModal({ stepKey, onClose, hidden, children }: { stepKey: str
               <X className="size-4" />
             </button>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 pt-7">
-            <div key={stepKey} className="animate-[step-in_0.28s_ease-out]">
+          {/* Only the step's content scrolls; its ModalActions stay pinned at the bottom. */}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div key={stepKey} className="modal-body animate-[step-in_0.28s_ease-out]">
               {children}
             </div>
           </div>
@@ -530,11 +580,12 @@ export function StepTitle({ title, body }: { title: string; body?: string }) {
 }
 
 function Footer({ error, quota, flow, children }: { error: string | null; quota: CvQuotaDto; flow: "create" | "improve" | "tailor"; children?: React.ReactNode }) {
+  if (!children) return error ? <div className="mt-5"><ErrorText>{error}</ErrorText></div> : null;
   return (
-    <div className="mt-5 flex flex-col gap-2.5">
+    <ModalActions>
       {error && <ErrorText>{error}</ErrorText>}
       {children}
-    </div>
+    </ModalActions>
   );
 }
 

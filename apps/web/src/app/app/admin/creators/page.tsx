@@ -191,7 +191,7 @@ function CreatorSheet({ id, onClose }: { id: string; onClose: () => void }) {
             {c.earnMonths ? `Earns on what people pay in their first ${c.earnMonths} months` : "Earns on everything people pay, with no time limit"} (Settings → Creators).
             {c.note ? ` Note: ${c.note}` : ""}
           </p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="modal-actions !mt-0 !grid grid-cols-2 !gap-2">
             <Button variant="secondary" onClick={() => setMode("edit")}>
               Edit
             </Button>
@@ -264,7 +264,7 @@ function EditForm({ c, onDone }: { c: AdminCreatorDetail; onDone: () => void }) 
         <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className={inputClass} />
       </Field>
       {update.error && <ErrorText>{update.error.message}</ErrorText>}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="modal-actions !mt-0 !grid grid-cols-2 !gap-2">
         <Button variant="secondary" onClick={onDone}>
           Cancel
         </Button>
@@ -309,7 +309,7 @@ function PayoutForm({ c, onDone }: { c: AdminCreatorDetail; onDone: () => void }
         <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className={inputClass} />
       </Field>
       {payout.error && <ErrorText>{payout.error.message}</ErrorText>}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="modal-actions !mt-0 !grid grid-cols-2 !gap-2">
         <Button variant="secondary" onClick={onDone}>
           Cancel
         </Button>

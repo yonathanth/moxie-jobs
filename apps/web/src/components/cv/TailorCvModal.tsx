@@ -11,7 +11,7 @@ import { FlowModal, OptionCard, PayingStep, StepTitle } from "./NewCvModal";
 import { useBackButton } from "../miniapp/hooks";
 import { useSession } from "../miniapp/session";
 import { MoxieLoader } from "../moxie";
-import { Button, ErrorText, IconTile, cx } from "../ui";
+import { Button, ErrorText, IconTile, ModalActions, cx } from "../ui";
 import { ApiError } from "@/lib/api";
 import { haptic } from "@/lib/telegram";
 
@@ -197,14 +197,14 @@ export function TailorCvModal({
             <button type="button" onClick={() => setStep("source")} className="mt-3 w-full text-center text-[13px] font-semibold text-accent-strong">
               Make a new CV for this job instead
             </button>
-            <div className="mt-5 flex flex-col gap-2.5">
+            <ModalActions>
               {error && <ErrorText>{error}</ErrorText>}
               <Button variant="accent" disabled={!picked || busy} onClick={() => picked && tailorSaved(picked)}>
                 Tailor my CV
                 <ArrowRight className="size-4" />
               </Button>
               {freeTailoring && <p className="text-center text-[12px] text-hint">Your first tailored CV is free.</p>}
-            </div>
+            </ModalActions>
           </>
         )}
 
@@ -272,7 +272,7 @@ export function TailorCvModal({
               className="w-full resize-none rounded-2xl border border-separator bg-surface p-3.5 text-[15px] leading-relaxed outline-none placeholder:text-hint-light focus:border-ink"
             />
             <MinLengthHint length={text.trim().length} what="write a few sentences about your work" />
-            <div className="mt-5 flex flex-col gap-2.5">
+            <ModalActions>
               {error && <ErrorText>{error}</ErrorText>}
               <div className="flex gap-2">
                 <Button variant="secondary" className="w-1/3" onClick={() => setStep("source")}>
@@ -283,7 +283,7 @@ export function TailorCvModal({
                   <ArrowRight className="size-4" />
                 </Button>
               </div>
-            </div>
+            </ModalActions>
           </>
         )}
 

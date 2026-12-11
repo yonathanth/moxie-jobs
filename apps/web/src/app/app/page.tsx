@@ -9,7 +9,7 @@ import { usePaywall } from "@/components/paywall";
 import { EXPERIENCE_BANDS, PLAN_NAME, type MeDto, type PreferencesDto, type TaxonomyDto } from "@ethio/shared";
 import { usePreferences, useRefreshMe, useSetAlertsPaused, useTaxonomy } from "@/components/miniapp/hooks";
 import { useSession } from "@/components/miniapp/session";
-import { Badge, Button, Card, cx, IconTile, PageHeader, Screen, Section, Sheet, Toast, Toggle, useToast } from "@/components/ui";
+import { Badge, Button, Card, cx, IconTile, ModalActions, PageHeader, Screen, Section, Sheet, Toast, Toggle, useToast } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 import { ContactForm } from "@/components/cv/ContactForm";
 import { ShareAppCard } from "@/components/ShareAppCard";
@@ -329,14 +329,14 @@ function ConfirmAlerts({ turningOn, busy, onCancel, onConfirm }: { turningOn: bo
             ? "We'll message you the moment a matching job is posted again."
             : "You won't get new matching jobs in Telegram until you turn them back on. Jobs posted meanwhile stay in your feed."}
         </p>
-        <div className="mt-5 flex flex-col gap-2">
+        <ModalActions className="!gap-2">
           <Button variant="primary" loading={busy} onClick={onConfirm}>
             {turningOn ? "Turn on alerts" : "Pause alerts"}
           </Button>
           <Button variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
-        </div>
+        </ModalActions>
       </div>
     </Sheet>
   );

@@ -38,7 +38,7 @@ import { api } from "@/lib/api";
 import { haptic } from "@/lib/telegram";
 import { PayWithChapa } from "./PayWithChapa";
 import { Portal } from "./Portal";
-import { Button, ErrorText, IconTile } from "./ui";
+import { Button, ErrorText, IconTile, ModalActions } from "./ui";
 
 /**
  * Paywalls: shown the moment a user tries something their plan doesn't allow
@@ -242,10 +242,13 @@ function PaywallSheet({
     <Portal>
       <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-labelledby="paywall-title">
         <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/40 animate-[fade-in_0.2s_ease-out]" />
-        <div className="relative max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl bg-surface px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-5 shadow-[0_-12px_40px_-12px_rgba(15,17,21,0.3)] animate-[sheet-up_0.24s_ease-out]">
-          <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 grid size-8 place-items-center rounded-full bg-pill text-hint">
+        <div className="relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-surface shadow-[0_-12px_40px_-12px_rgba(15,17,21,0.3)] animate-[sheet-up_0.24s_ease-out]">
+          <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 z-20 grid size-8 place-items-center rounded-full bg-pill text-hint">
             <X className="size-4" />
           </button>
+          {/* Only the content scrolls; each step's ModalActions stay pinned at the bottom. */}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="sheet-body pt-5">
           {step.kind === "plans" && (
             <PlansStep
               reason={reason}
@@ -281,6 +284,8 @@ function PaywallSheet({
               onClose={onClose}
             />
           )}
+          </div>
+          </div>
         </div>
       </div>
     </Portal>
@@ -501,15 +506,15 @@ function PeriodStep({
         })}
       </div>
 
-      <div className="mt-5">
+      <ModalActions className="!gap-3">
         <Button variant="accent" onClick={pay}>
           Continue to payment · {formatBirr(prices[period])}
         </Button>
-      </div>
-      <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-hint">
-        <ShieldCheck className="size-3.5 shrink-0" />
-        Pay with telebirr, CBE Birr or M-Pesa, right here.
-      </p>
+        <p className="flex items-center justify-center gap-1.5 text-center text-xs text-hint">
+          <ShieldCheck className="size-3.5 shrink-0" />
+          Pay with telebirr, CBE Birr or M-Pesa, right here.
+        </p>
+      </ModalActions>
     </>
   );
 }
