@@ -20,6 +20,7 @@ const generateSchema = z
     jobId: z.uuid().optional(),
     baseCvId: z.uuid().optional(),
     forJobId: z.uuid().optional(),
+    jobText: z.string().trim().max(20_000).optional(),
     templateId: z.string().max(80).optional(),
   })
   .strict();

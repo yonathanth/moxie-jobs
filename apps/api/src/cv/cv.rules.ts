@@ -110,6 +110,18 @@ export function jobDescriptionFor(job: { title: string; company: string | null; 
   return (original && original.length > 120 ? `${head}\n\n${original}` : `${head}\n\n${job.summary}`).slice(0, 18_000);
 }
 
+/** GoMoxie template new CVs start with (improving or tailoring a saved CV keeps its design). */
+export const DEFAULT_CV_TEMPLATE = "spark";
+
+/**
+ * The title for a CV tailored to a job post they pasted: what the engine read as the job's title,
+ * else the paste itself when it's just a title ("Senior Accountant"), else none (the CV's own title).
+ */
+export function pastedJobTitle(pasted: string, analysedTitle: string | null | undefined): { title: string; company: null } | undefined {
+  const title = analysedTitle?.trim() || (!pasted.includes("\n") && pasted.trim().length <= 80 ? pasted.trim() : "");
+  return title ? { title, company: null } : undefined;
+}
+
 /** "Accountant — Abebe Kebede" / "Senior Accountant at Oromia Bank". */
 export function cvTitle(kind: "base" | "tailored", content: CvContent, job?: { title: string; company: string | null }): string {
   if (kind === "tailored" && job) return `${job.title}${job.company ? ` at ${job.company}` : ""}`.slice(0, 120);

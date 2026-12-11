@@ -330,7 +330,7 @@ function Actions({ cv, onCheckout, flushing }: { cv: CvDetailDto; onCheckout: (p
         {cv.locked && (
           <p className="text-center text-[11px] text-hint">
             {cv.unlockCredits > 0
-              ? `Uses 1 of your ${cv.unlockCredits} ${cv.kind === "tailored" ? "tailored" : "new"} CV ${cv.unlockCredits === 1 ? "credit" : "credits"}.`
+              ? `Uses 1 of your ${cv.unlockCredits} ${cv.flow === "tailor" ? "tailored" : "new"} CV ${cv.unlockCredits === 1 ? "credit" : "credits"}.`
               : me.effectivePlan === "free"
                 ? "Subscribe or get a CV pack to download this one."
                 : "You've used the CVs in your plan. Get a CV pack to download this one."}

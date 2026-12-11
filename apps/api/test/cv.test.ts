@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PLAN_LIMITS } from "@ethio/shared";
-import { aiAccess, allowanceLeft, cvAsText, cvTitle, decideCharge, jobDescriptionFor, planUnlocks, toPlainContent, type ChargeInput } from "../src/cv/cv.rules";
+import { aiAccess, allowanceLeft, cvAsText, cvTitle, decideCharge, jobDescriptionFor, pastedJobTitle, planUnlocks, toPlainContent, type ChargeInput } from "../src/cv/cv.rules";
 
 const base: ChargeInput = {
   flow: "create",
@@ -70,6 +70,12 @@ describe("text for the engine", () => {
     expect(cvTitle("base", cv)).toBe("Accountant — Abebe Kebede");
     expect(cvTitle("tailored", cv, { title: "Senior Accountant", company: "Oromia Bank" })).toBe("Senior Accountant at Oromia Bank");
     expect(cvTitle("base", { personal: {} })).toBe("My CV");
+  });
+  it("titles CVs tailored to a pasted job", () => {
+    expect(pastedJobTitle("We are hiring...\nDuties: ...", "Cashier")).toEqual({ title: "Cashier", company: null });
+    expect(pastedJobTitle("Senior Accountant", null)).toEqual({ title: "Senior Accountant", company: null });
+    expect(pastedJobTitle("We are hiring...\nDuties: ...", null)).toBeUndefined();
+    expect(cvTitle("tailored", cv, pastedJobTitle("We are hiring...\nDuties: ...", null))).toBe("Accountant — Abebe Kebede");
   });
 });
 

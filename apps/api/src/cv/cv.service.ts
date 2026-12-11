@@ -21,7 +21,7 @@ import { BotService } from "../bot/bot.service";
 import { escapeHtml } from "../bot/bot.messages";
 import { PrismaService } from "../prisma/prisma.service";
 import { SettingsService } from "../settings/settings.service";
-import { aiAccess, allowanceLeft, cvAsText, PACK_AI_PER_CV, cvTitle, decideCharge, jobDescriptionFor, planUnlocks, toPlainContent } from "./cv.rules";
+import { aiAccess, allowanceLeft, cvAsText, DEFAULT_CV_TEMPLATE, PACK_AI_PER_CV, cvTitle, decideCharge, jobDescriptionFor, pastedJobTitle, planUnlocks, toPlainContent } from "./cv.rules";
 import { GomoxieClient } from "./gomoxie.client";
 
 const DAY = 24 * 3_600_000;
@@ -200,20 +200,24 @@ export class CvService {
     let job: { id: string; title: string; company: string | null } | null = null;
     let baseCv: CvDocument | null = null;
     if (req.flow === "tailor") {
-      if (!req.jobId) throw new BadRequestException("Pick the job to tailor your CV to");
-      const found = await this.prisma.job.findUnique({
-        where: { id: req.jobId },
-        include: { sightings: { where: { isFirst: true }, take: 1, include: { rawPost: { select: { text: true, pageText: true } } } } },
-      });
-      if (!found) throw new NotFoundException("Job not found");
-      job = found;
+      // A job in the app, or a job post they pasted (CV tab → Tailor to a job).
+      const pasted = req.jobId ? "" : (req.jobText?.trim() ?? "");
+      if (!req.jobId && pasted.length < 3) throw new BadRequestException("Pick the job to tailor your CV to");
+      if (req.jobId) {
+        const found = await this.prisma.job.findUnique({
+          where: { id: req.jobId },
+          include: { sightings: { where: { isFirst: true }, take: 1, include: { rawPost: { select: { text: true, pageText: true } } } } },
+        });
+        if (!found) throw new NotFoundException("Job not found");
+        job = found;
+        const raw = found.sightings[0]?.rawPost;
+        jobDescription = jobDescriptionFor(found, [raw?.text, raw?.pageText].filter(Boolean).join("\n\n") || null);
+      } else jobDescription = pasted.slice(0, 18_000);
       baseCv = req.baseCvId
         ? await this.owned(user, req.baseCvId)
         : await this.prisma.cvDocument.findFirst({ where: { userId: user.id, kind: "base", deletedAt: null }, orderBy: { updatedAt: "desc" } });
       if (!baseCv) throw new BadRequestException("Create your CV first, then tailor it");
       sourceText = cvAsText(baseCv.content as CvContent);
-      const raw = found.sightings[0]?.rawPost;
-      jobDescription = jobDescriptionFor(found, [raw?.text, raw?.pageText].filter(Boolean).join("\n\n") || null);
     } else {
       // "Improve my CV" from one they already have here: work from that CV (and keep its design).
       if (req.flow === "improve" && req.baseCvId && !sourceText) {
@@ -223,7 +227,14 @@ export class CvService {
       if (sourceText.length < 40) throw new BadRequestException("Tell us a bit more about your experience (a few sentences at least)");
       if (req.phone) sourceText = `${sourceText}\nPhone: ${req.phone}`;
       if (req.location) sourceText = `${sourceText}\nLocation: ${req.location}`;
+      // A job post they pasted: the same call writes the CV and tailors it, charged as one new CV.
+      const pasted = req.jobText?.trim();
+      if (pasted) {
+        if (pasted.length < 3) throw new BadRequestException("Paste the job post, or at least the job title");
+        jobDescription = pasted.slice(0, 18_000);
+      }
     }
+    const tailored = req.flow === "tailor" || Boolean(jobDescription);
 
     const freeBase = req.flow !== "tailor" && Boolean(req.forJobId) && (await this.prisma.cvDocument.count({ where: { userId: user.id } })) === 0 /* deleted CVs count: one free base CV per person */;
     const decision = decideCharge({
@@ -246,17 +257,20 @@ export class CvService {
         flowType: req.flow,
         sourceText,
         jobDescription,
-        templateId: req.templateId ?? baseCv?.templateId,
+        templateId: req.templateId ?? baseCv?.templateId ?? DEFAULT_CV_TEMPLATE,
         name: req.name,
         email: req.email,
         focusInstructions: req.focus,
       }),
-      jobDescription ? this.engine.jobRequirements(jobDescription).catch(() => null) : Promise.resolve(null),
+      // (A bare job title is too short to analyse: no job match then.)
+      jobDescription && jobDescription.length >= 40 ? this.engine.jobRequirements(jobDescription).catch(() => null) : Promise.resolve(null),
     ]);
     if (result.mismatch) return { status: "mismatch", reason: result.reason, missing: result.missing };
     const content = toPlainContent(result.candidateData as Record<string, unknown>);
 
-    const kind = req.flow === "tailor" ? "tailored" : "base";
+    const kind = tailored ? "tailored" : "base";
+    // A pasted job has no Job row: its title comes from the post (or a short pasted title itself).
+    const titleJob = job ?? (tailored && jobDescription ? pastedJobTitle(jobDescription, requirements?.title) : undefined);
     // A pack credit is spent only once the CV exists (a failed or mismatched run costs nothing).
     let charge: string = decision.charge;
     let lockedProduct: string | null = decision.charge === "locked" ? decision.product : null;
@@ -271,7 +285,7 @@ export class CvService {
     const doc = await this.prisma.cvDocument.create({
       data: {
         userId: user.id,
-        title: cvTitle(kind, content, job ?? undefined),
+        title: cvTitle(kind, content, titleJob),
         kind,
         flow: req.flow,
         jobId: job?.id ?? req.forJobId ?? null,

@@ -633,6 +633,11 @@ export interface CvGenerateRequest {
   baseCvId?: string;
   /** create started from "tailor this job" with no CV yet: the base CV is free. */
   forJobId?: string;
+  /**
+   * A job post they pasted. create/improve: the same call tailors the CV to it, charged as one new CV.
+   * tailor (no jobId): tailors baseCvId to it, charged as a tailored CV.
+   */
+  jobText?: string;
   templateId?: string;
 }
 

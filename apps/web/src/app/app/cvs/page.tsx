@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, FilePlus2, Gauge, Upload, type LucideIcon } from "lucide-react";
+import { ArrowRight, FilePlus2, Gauge, Target, Upload, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { NewCvModal } from "@/components/cv/NewCvModal";
@@ -10,24 +10,30 @@ import { useCvList } from "@/components/cv/hooks";
 import { CvCard, CvCardsSkeleton } from "@/components/cv/CvCard";
 import { Card, IconTile, PageHeader, Screen, type IconTone } from "@/components/ui";
 
+type Flow = "create" | "improve" | "tailor";
+
+/** Tailoring needs a CV: with none yet, Create (it ends with "Tailor this CV to a job?", in the same call). */
+const flowFor = (f: Flow, cvCount: number): Flow => (f === "tailor" && cvCount === 0 ? "create" : f);
+
 export default function CvsPage() {
   const list = useCvList();
   const router = useRouter();
-  const [flow, setFlow] = useState<"create" | "improve" | null>(null);
-  // A share link (?new=create|improve) opens the matching flow once the list (its quota) is in.
+  const [flow, setFlow] = useState<Flow | null>(null);
+  const open = (f: Flow, cvCount: number) => setFlow(flowFor(f, cvCount));
+  // A share link (?new=create|improve|tailor) opens the matching flow once the list (its quota) is in.
   useEffect(() => {
     if (!list.data) return;
     const want = new URLSearchParams(window.location.search).get("new");
-    if (want === "create" || want === "improve") {
-      setFlow(want);
+    if (want === "create" || want === "improve" || want === "tailor") {
+      setFlow(flowFor(want, list.data.items.length));
       router.replace("/app/cvs");
     }
   }, [list.data, router]);
   // The modal needs the quota (what it costs); before the list loads, the page version works the same.
-  const start = (f: "create" | "improve") => {
+  const start = (f: Flow) => {
     haptic.select();
-    if (list.data) setFlow(f);
-    else router.push(`/app/cvs/new?mode=${f}`);
+    if (list.data) open(f, list.data.items.length);
+    else router.push(`/app/cvs/new?mode=${f === "tailor" ? "create" : f}`);
   };
   return (
     <Screen className="animate-fade-up">
@@ -38,6 +44,7 @@ export default function CvsPage() {
       <div className="mt-5 flex flex-col gap-3">
         <StartCard onClick={() => start("create")} icon={FilePlus2} tone="accent" title="Create a CV" body="Tell us about your work. We write a professional CV." />
         <StartCard onClick={() => start("improve")} icon={Upload} tone="sky" title="Improve my CV" body="Upload a PDF, Word file or photo. We make it stronger." />
+        <StartCard onClick={() => start("tailor")} icon={Target} tone="violet" title="Tailor to a job" body="Paste a job description. We fit your CV to it." />
       </div>
 
       {list.isPending ? (
