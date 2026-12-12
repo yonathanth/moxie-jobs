@@ -66,12 +66,20 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit & { token?: string } = {}): Promise<T> {
-  const { token, headers, ...rest } = init;
+/**
+ * `timeoutMs` gives up on a request that hangs (slow network), so the screen can offer "Try again"
+ * instead of a skeleton that never ends. Off by default: AI calls (CV generate, polish) run long.
+ */
+async function request<T>(path: string, init: RequestInit & { token?: string; timeoutMs?: number } = {}): Promise<T> {
+  const { token, headers, timeoutMs, ...rest } = init;
+  // AbortController + setTimeout rather than AbortSignal.timeout: older Telegram webviews lack it.
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
       ...rest,
+      ...(controller ? { signal: controller.signal } : {}),
       headers: {
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -79,7 +87,14 @@ async function request<T>(path: string, init: RequestInit & { token?: string } =
       },
     });
   } catch {
-    throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
+    throw new ApiError(
+      0,
+      controller?.signal.aborted
+        ? "The connection is too slow right now. Check your internet and try again."
+        : "Can't reach the server. Check your connection and try again.",
+    );
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string | string[]; issues?: ApiError["issues"] };
@@ -92,7 +107,7 @@ async function request<T>(path: string, init: RequestInit & { token?: string } =
 
 export const api = {
   loginTelegram: (initData: string) =>
-    request<AuthResponse>("/auth/telegram", { method: "POST", body: JSON.stringify({ initData }) }),
+    request<AuthResponse>("/auth/telegram", { method: "POST", body: JSON.stringify({ initData }), timeoutMs: 20_000 }),
   loginDev: (telegramId?: number) =>
     request<AuthResponse>("/auth/dev", { method: "POST", body: JSON.stringify(telegramId ? { telegramId } : {}) }),
   taxonomy: () => request<TaxonomyDto>("/taxonomy"),

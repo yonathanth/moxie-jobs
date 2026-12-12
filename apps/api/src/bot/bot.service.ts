@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from "@nestjs/common";
 import { autoRetry } from "@grammyjs/auto-retry";
-import { Bot, GrammyError, HttpError, InputFile, type Context } from "grammy";
+import { Bot, BotError, GrammyError, HttpError, InputFile, type Context } from "grammy";
 import type { User } from "@ethio/db";
 import { ENV, type Env } from "../config/config.module";
 import {
@@ -489,12 +489,18 @@ export class BotService implements OnApplicationBootstrap, OnModuleDestroy {
 
     pm.on("message", (ctx) => ctx.reply(M.FALLBACK_TEXT));
 
-    this.bot.catch((err) => {
-      const e = err.error;
-      const where = `update ${err.ctx.update.update_id}`;
-      if (e instanceof GrammyError) this.logger.error(`Telegram API error in ${where}: ${e.description}`);
-      else if (e instanceof HttpError) this.logger.error(`Network error in ${where}: ${String(e.error)}`);
-      else this.logger.error(`Handler error in ${where}: ${e instanceof Error ? e.stack : String(e)}`);
-    });
+    this.bot.catch((err) => this.reportError(err));
+  }
+
+  /**
+   * Logs a failed update in one line. Used by bot.catch (polling) and by the webhook controller,
+   * since grammY skips bot.catch in webhook mode. Never log the BotError itself: its ctx holds the bot token.
+   */
+  reportError(err: BotError) {
+    const e = err.error;
+    const where = `update ${err.ctx.update.update_id}`;
+    if (e instanceof GrammyError) this.logger.error(`Telegram API error in ${where}: ${e.description}`);
+    else if (e instanceof HttpError) this.logger.error(`Network error in ${where}: ${String(e.error)}`);
+    else this.logger.error(`Handler error in ${where}: ${e instanceof Error ? e.stack : String(e)}`);
   }
 }
