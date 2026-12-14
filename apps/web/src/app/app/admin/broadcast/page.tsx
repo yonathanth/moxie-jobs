@@ -19,6 +19,7 @@ const KINDS: { id: BroadcastKind; title: string; body: string; image: string }[]
   { id: "cv", title: "Make and tailor a CV", body: "First CV and first tailored CV free", image: "/og/msg/cv" },
   { id: "packs", title: "CV packs", body: "The three packs and prices", image: "/og/msg/packs?p=99,199,349" },
   { id: "setup", title: "Set up your alerts", body: "For people who haven't finished setup", image: "/og/msg/setup" },
+  { id: "cv_ready", title: "Your CV is ready", body: "Their locked first CV opens free now. Send to: Locked CV", image: "/og/msg/cvready" },
   { id: "premium", title: "A premium job", body: "One NGO, UN, embassy or abroad job, employer hidden", image: "/og/msg/premium" },
 ];
 
@@ -28,6 +29,7 @@ const AUDIENCES: { id: BroadcastAudience; label: string }[] = [
   { id: "everyone", label: "Everyone set up" },
   { id: "no_cv", label: "Never made a CV" },
   { id: "not_set_up", label: "Not set up yet" },
+  { id: "locked_cv", label: "Locked CV" },
 ];
 
 export default function BroadcastPage() {

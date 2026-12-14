@@ -58,7 +58,7 @@ export default function CvsPage() {
               <Card className="text-center">
                 <p className="font-semibold">No CVs yet</p>
                 <p className="mx-auto mt-1 max-w-xs text-sm text-hint">
-                  Create one above, or tap &ldquo;Get a CV tailored to this job&rdquo; on any job and we&apos;ll make your first CV free.
+                  Create one above: your first CV is free. Or tap &ldquo;Get a CV tailored to this job&rdquo; on any job.
                 </p>
               </Card>
             ) : (

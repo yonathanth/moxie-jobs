@@ -461,6 +461,22 @@ export interface AdminAnalyticsDto {
   series: AnalyticsDay[];
   topJobs: { id: string; title: string; company: string | null; views: number; clicks: number }[];
   payments: AnalyticsPayments;
+  /** Last 8 rolling 7-day windows (newest last) since tracking began: people who looked at a job. */
+  weeklyEngaged: WeeklyEngaged[];
+}
+
+/** One rolling 7-day window [from, to) for Admin → Analytics → Weekly engaged people. */
+export interface WeeklyEngaged {
+  from: string;
+  to: string;
+  /** Opened at least one job page (from an alert's See details, the feed or a shared link). */
+  engaged: number;
+  /** Set up and not blocked at the window's end: people who could get alerts. */
+  reachable: number;
+  /** Engaged this window and the one before. */
+  returning: number;
+  /** Engaged by opening a job they had been sent as an alert within the 24 h before. */
+  fromAlerts: number;
 }
 
 /** Joined → first paid payment buckets, in order. */
@@ -655,10 +671,11 @@ export interface CvTemplateDto {
 }
 
 /** Marketing messages an admin can send by hand (Admin → Broadcast). */
-export const BROADCAST_KINDS = ["upgrade", "cv", "packs", "setup", "premium"] as const;
+export const BROADCAST_KINDS = ["upgrade", "cv", "packs", "setup", "premium", "cv_ready"] as const;
 export type BroadcastKind = (typeof BROADCAST_KINDS)[number];
 /** Who gets it. Blocked and paused people never do. */
-export const BROADCAST_AUDIENCES = ["free", "paid", "everyone", "no_cv", "not_set_up"] as const;
+/** locked_cv: made a new CV they couldn't download and never had a free one (it opens free now). */
+export const BROADCAST_AUDIENCES = ["free", "paid", "everyone", "no_cv", "not_set_up", "locked_cv"] as const;
 export type BroadcastAudience = (typeof BROADCAST_AUDIENCES)[number];
 
 export interface BroadcastRequest {

@@ -54,6 +54,19 @@ export function cvPromo(): BotPhotoMessage {
   };
 }
 
+/** To people whose first CV was locked: it's free now (the API unlocks it when they open it). */
+export function cvReadyPromo(): BotPhotoMessage {
+  return {
+    image: "/og/msg/cvready",
+    caption: [
+      "<b>Your CV is ready to download, free</b>",
+      "",
+      "The CV you made with us is unlocked. Open it, check it, and we'll send you the PDF right here in the chat.",
+    ].join("\n"),
+    buttons: [[{ text: "Download my CV", path: "/app/cvs" }]],
+  };
+}
+
 export function packsPromo(prices: Record<CvPackId, number>): BotPhotoMessage {
   return {
     image: `/og/msg/packs?p=${CV_PACKS.map((id) => prices[id]).join(",")}`,

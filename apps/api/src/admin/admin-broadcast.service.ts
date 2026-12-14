@@ -3,6 +3,7 @@ import type { Prisma, User } from "@ethio/db";
 import {
   MOMENT_IMAGES,
   cvPromo,
+  cvReadyPromo,
   employerLabel,
   isPremiumJob,
   locationText,
@@ -55,6 +56,14 @@ export class AdminBroadcastService {
         return { ...base, onboardedAt: { not: null }, NOT: paid };
       case "no_cv":
         return { ...base, onboardedAt: { not: null }, cvs: { none: {} } };
+      case "locked_cv":
+        return {
+          ...base,
+          AND: [
+            { cvs: { some: { charge: "locked", lockedProduct: "cv_new", deletedAt: null } } },
+            { cvs: { none: { charge: "free_base" } } },
+          ],
+        };
     }
   }
 
@@ -101,6 +110,8 @@ export class AdminBroadcastService {
         return upgradePromo(resolvePrices(settings).pro.month);
       case "cv":
         return cvPromo();
+      case "cv_ready":
+        return cvReadyPromo();
       case "packs":
         return packsPromo(resolveCvPackPrices(settings));
       case "setup":

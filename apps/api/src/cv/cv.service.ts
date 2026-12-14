@@ -93,7 +93,27 @@ export class CvService {
     return res.count;
   }
 
+  /**
+   * People who made a new CV before "first CV free" (it was locked) get one locked new CV unlocked free:
+   * `preferId` when it qualifies (the one they opened), else their latest. One per person, ever.
+   * Serialised per person with an advisory lock so two requests can't both unlock one.
+   */
+  async unlockFirstFree(userId: string, preferId?: string): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cv-free:${userId}`}))`;
+      if ((await tx.cvDocument.count({ where: { userId, charge: "free_base" } })) > 0) return false;
+      const where = { userId, charge: "locked", lockedProduct: "cv_new", deletedAt: null };
+      const doc =
+        (preferId ? await tx.cvDocument.findFirst({ where: { ...where, id: preferId }, select: { id: true } }) : null) ??
+        (await tx.cvDocument.findFirst({ where, orderBy: { createdAt: "desc" }, select: { id: true } }));
+      if (!doc) return false;
+      await tx.cvDocument.update({ where: { id: doc.id }, data: { charge: "free_base", lockedProduct: null, unlockedAt: new Date() } });
+      return true;
+    });
+  }
+
   async list(user: User): Promise<CvListDto> {
+    await this.unlockFirstFree(user.id);
     await this.unlockWithPlan(user.id);
     const [docs, quota] = await Promise.all([
       this.prisma.cvDocument.findMany({ where: { userId: user.id, deletedAt: null }, orderBy: { updatedAt: "desc" }, take: 100 }),
@@ -105,7 +125,7 @@ export class CvService {
 
   async get(user: User, id: string): Promise<CvDetailDto> {
     let doc = await this.owned(user, id);
-    if (doc.charge === "locked" && (await this.unlockWithPlan(user.id)) > 0) doc = await this.owned(user, id);
+    if (doc.charge === "locked" && ((await this.unlockFirstFree(user.id, id)) || (await this.unlockWithPlan(user.id)) > 0)) doc = await this.owned(user, id);
     const settings = await this.settings.get();
     return this.detail(doc, user, await this.jobTitles([doc.jobId]), this.paidPlan(user, settings));
   }
@@ -236,7 +256,8 @@ export class CvService {
     }
     const tailored = req.flow === "tailor" || Boolean(jobDescription);
 
-    const freeBase = req.flow !== "tailor" && Boolean(req.forJobId) && (await this.prisma.cvDocument.count({ where: { userId: user.id } })) === 0 /* deleted CVs count: one free base CV per person */;
+    // Everyone's first new CV (create / improve) is free; deleted CVs count, so it's one per person.
+    const freeBase = req.flow !== "tailor" && (await this.prisma.cvDocument.count({ where: { userId: user.id, charge: "free_base" } })) === 0;
     const decision = decideCharge({
       flow: req.flow,
       freeBase,

@@ -70,6 +70,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
         </Frame>,
       );
 
+    case "cvready":
+      return cardResponse(
+        <Frame footer={{ note: "Free to download, no payment needed", cta: "Download my CV" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <Headline size={62} max={600}>Your CV is ready to download</Headline>
+              <Sub max={580}>The CV you made with us is unlocked. We send the PDF right to your chat.</Sub>
+            </div>
+            <CvSheet stamp="Unlocked" />
+          </div>
+        </Frame>,
+      );
+
     case "packs": {
       const prices = (q.get("p") ?? "").split(",").map((x) => int(x, 1, 100_000, 0));
       return cardResponse(

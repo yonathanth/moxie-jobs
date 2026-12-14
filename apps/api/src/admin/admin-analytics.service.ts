@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@ethio/db";
-import { applyRoute, JOIN_TO_PAY_BUCKETS, type AdminAnalyticsDto, type AnalyticsDay, type AnalyticsPayments, type AnalyticsRange, type FailedPaymentPeople, type JoinToPayBucket } from "@ethio/shared";
+import { applyRoute, JOIN_TO_PAY_BUCKETS, type AdminAnalyticsDto, type AnalyticsDay, type AnalyticsPayments, type AnalyticsRange, type FailedPaymentPeople, type JoinToPayBucket, type WeeklyEngaged } from "@ethio/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { eatDayStart } from "./admin-users.service";
 
@@ -202,6 +202,7 @@ export class AdminAnalyticsService {
       },
       series,
       payments: await this.payments(from),
+      weeklyEngaged: await this.weeklyEngaged(now, firstEvent?.createdAt ?? null),
       topJobs: top.map((t) => ({
         id: t.jobId,
         title: jobById.get(t.jobId)?.title ?? "Removed job",
@@ -210,6 +211,37 @@ export class AdminAnalyticsService {
         clicks: Number(t.clicks),
       })),
     };
+  }
+
+  /**
+   * Weekly engaged people: rolling 7-day windows ending now, newest last, only those that end after tracking began.
+   * Engaged = opened a job page (job_view); alerts read only in the chat leave no trace, so this is a floor.
+   */
+  private async weeklyEngaged(now: Date, trackingSince: Date | null): Promise<WeeklyEngaged[]> {
+    if (!trackingSince) return [];
+    const rows = await this.prisma.$queryRaw<{ ws: Date; we: Date; engaged: bigint; reachable: bigint; returning: bigint; from_alerts: bigint }[]>(Prisma.sql`
+      WITH w AS (
+        SELECT ${now}::timestamptz - (g + 1) * interval '7 days' AS ws, ${now}::timestamptz - g * interval '7 days' AS we
+        FROM generate_series(0, 7) g
+      ),
+      v AS (SELECT DISTINCT "userId", "jobId", "createdAt" FROM "UserEvent" WHERE kind = 'job_view')
+      SELECT w.ws, w.we,
+        (SELECT COUNT(DISTINCT v."userId") FROM v WHERE v."createdAt" >= w.ws AND v."createdAt" < w.we) AS engaged,
+        (SELECT COUNT(*) FROM "User" u WHERE u."onboardedAt" < w.we AND (u."botBlockedAt" IS NULL OR u."botBlockedAt" >= w.we)) AS reachable,
+        (SELECT COUNT(DISTINCT v."userId") FROM v WHERE v."createdAt" >= w.ws AND v."createdAt" < w.we
+           AND EXISTS (SELECT 1 FROM v p WHERE p."userId" = v."userId" AND p."createdAt" >= w.ws - interval '7 days' AND p."createdAt" < w.ws)) AS returning,
+        (SELECT COUNT(DISTINCT v."userId") FROM v WHERE v."createdAt" >= w.ws AND v."createdAt" < w.we
+           AND EXISTS (SELECT 1 FROM "Delivery" d WHERE d."userId" = v."userId" AND d."jobId" = v."jobId" AND d.status = 'sent'
+                       AND d."sentAt" <= v."createdAt" AND d."sentAt" > v."createdAt" - interval '24 hours')) AS from_alerts
+      FROM w WHERE w.we > ${trackingSince} ORDER BY w.ws`);
+    return rows.map((r) => ({
+      from: r.ws.toISOString(),
+      to: r.we.toISOString(),
+      engaged: Number(r.engaged),
+      reachable: Number(r.reachable),
+      returning: Number(r.returning),
+      fromAlerts: Number(r.from_alerts),
+    }));
   }
 
   /** New jobs (first seen since `from`, not hidden) by the job page's main button (`applyRoute`). */

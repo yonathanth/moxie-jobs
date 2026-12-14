@@ -16,6 +16,7 @@ import {
   type CvPackId,
   type JoinToPayBucket,
   type Plan,
+  type WeeklyEngaged,
 } from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useAdminAnalytics, useSendWinback, useTestWinback, useWinbackPreview } from "@/components/admin/hooks";
@@ -89,6 +90,8 @@ function Body({ a }: { a: AdminAnalyticsDto }) {
           <Stat label="Last 30 days" value={n(a.active.d30)} sub={`${pct(a.active.d30, a.users.total)} of all users`} />
         </div>
       </Section>
+
+      <WeeklyEngagedCard weeks={a.weeklyEngaged} />
 
       <TrendCard series={a.series} trackingSince={a.trackingSince} />
 
@@ -500,6 +503,46 @@ function WinbackCatchUp() {
         </>
       )}
     </div>
+  );
+}
+
+const shortDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "Africa/Addis_Ababa" });
+
+/** People who opened at least one job page per rolling week: the measure of whether the alerts are useful. */
+function WeeklyEngagedCard({ weeks }: { weeks: WeeklyEngaged[] }) {
+  const latest = weeks[weeks.length - 1];
+  return (
+    <Section title="Weekly engaged people" note="Opened at least one job, rolling 7 days">
+      {!latest ? (
+        <Card>
+          <p className="text-[13px] text-hint">Nothing recorded yet.</p>
+        </Card>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-3">
+            <Stat label="Last 7 days" value={n(latest.engaged)} sub={`${pct(latest.engaged, latest.reachable)} of ${n(latest.reachable)} reachable`} />
+            <Stat label="Came back" value={n(latest.returning)} sub="Also engaged the week before" />
+            <Stat label="From an alert" value={n(latest.fromAlerts)} sub={`${pct(latest.fromAlerts, latest.engaged)} opened a job they were sent`} />
+          </div>
+          <Card className="mt-3 p-0">
+            <ul className="divide-y divide-separator-subtle">
+              {[...weeks].reverse().map((w) => (
+                <Row
+                  key={w.from}
+                  label={`${shortDate(w.from)} – ${shortDate(w.to)}`}
+                  sub={`${n(w.returning)} came back · ${n(w.fromAlerts)} from an alert`}
+                  value={`${n(w.engaged)} · ${pct(w.engaged, w.reachable)}`}
+                />
+              ))}
+            </ul>
+          </Card>
+          <p className="mt-2 px-1 text-[12px] text-hint">
+            Reachable: set up and not blocked at the end of the week. Alerts read only in the chat aren&rsquo;t counted, so the real number is higher.
+          </p>
+        </>
+      )}
+    </Section>
   );
 }
 

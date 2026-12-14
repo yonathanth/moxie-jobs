@@ -64,7 +64,7 @@ export function planUnlocks(
 }
 
 /**
- * Order: the free base CV (started from a job, no CV yet) → the one free
+ * Order: the free first new CV (create / improve, never had a free one) → the one free
  * tailoring → the plan's allowance → a CV pack credit → "make now, unlock later"
  * (locked), unless they already have the maximum number of unpaid CVs.
  */
