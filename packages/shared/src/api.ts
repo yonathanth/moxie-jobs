@@ -342,7 +342,8 @@ export interface AdminSettingsDto {
   creators: { earnMonths: number };
   welcomePaywall: { enabled: boolean; delaySeconds: number };
   winback: { enabled: boolean; delayMinutes: number };
-  dailyPicks: { enabled: boolean; hourEat: number };
+  /** `times`: when each set goes out, "HH:MM" Addis Ababa (always filled in; see `dailyPickTimes`). */
+  dailyPicks: { enabled: boolean; hourEat: number; times: Record<"pay" | "intl", string> };
   /** Background photo of each daily slide set: when it was uploaded (ISO), null = the plain default. */
   slideBackgrounds: Record<"pay" | "intl", string | null>;
 }

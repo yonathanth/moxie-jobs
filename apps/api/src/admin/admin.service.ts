@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type User } from "@ethio/db";
 import {
+  dailyPickTimes,
   employerLabel,
   locationText,
   PLANS,
@@ -151,7 +152,7 @@ export class AdminService {
       creators: s.creators,
       welcomePaywall: s.welcomePaywall,
       winback: s.winback,
-      dailyPicks: s.dailyPicks,
+      dailyPicks: { enabled: s.dailyPicks.enabled, hourEat: s.dailyPicks.hourEat, times: dailyPickTimes(s.dailyPicks) },
       slideBackgrounds: await this.slideBackgroundTimes(),
     };
   }

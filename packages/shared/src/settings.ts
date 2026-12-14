@@ -11,6 +11,9 @@ const priceRow = z.object(Object.fromEntries(BILLING_PERIODS.map((p) => [p, z.nu
   z.ZodNumber
 >);
 
+/** "16:00", "09:30": a time of day. */
+export const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 export const settingsSchema = z.object({
   /** During the beta every user gets Pro limits. */
   betaAllPro: z.boolean().default(true),
@@ -55,8 +58,17 @@ export const settingsSchema = z.object({
   winback: z
     .object({ enabled: z.boolean().default(false), delayMinutes: z.number().int().min(5).max(120).default(10) })
     .default({ enabled: false, delayMinutes: 10 }),
-  /** Daily TikTok slides to every admin (worker `content/daily-picks.ts`): on/off and the hour (Addis Ababa). */
-  dailyPicks: z.object({ enabled: z.boolean().default(true), hourEat: z.number().int().min(0).max(23).default(16) }).default({ enabled: true, hourEat: 16 }),
+  /**
+   * Daily TikTok slides to every admin (worker `content/daily-picks.ts`): on/off and when each set goes out
+   * ("HH:MM" Addis Ababa; `dailyPickTimes`). `hourEat` is the old single time, used when `times` isn't saved yet.
+   */
+  dailyPicks: z
+    .object({
+      enabled: z.boolean().default(true),
+      hourEat: z.number().int().min(0).max(23).default(16),
+      times: z.object({ pay: z.string().regex(HHMM), intl: z.string().regex(HHMM) }).optional(),
+    })
+    .default({ enabled: true, hourEat: 16 }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 

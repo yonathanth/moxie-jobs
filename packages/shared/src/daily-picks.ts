@@ -3,7 +3,8 @@ import { employerLabel, locationText, monthlySalaryEtb, salaryText } from "./job
 
 /**
  * Daily TikTok slideshows (worker `content/daily-picks.ts`, Admin → Settings → Daily TikTok slides): two sets a day,
- * each sent to every admin as a Telegram album at `settings.dailyPicks.hourEat` (default 16:00 Addis), plus a caption:
+ * each sent to every admin as a Telegram album of files at its own time (`dailyPickTimes`), plus a caption. Jobs first
+ * seen in the last 48 hours that no earlier scheduled set used:
  *
  *   pay   the highest stated pay of the last 24 hours (3 jobs)
  *   intl  NGO, international organization, embassy and international company jobs (3 jobs, employer named)
@@ -198,6 +199,15 @@ export function parseDailySlide(p: string): DailySlide | null {
     return null;
   }
 }
+
+/** When each set goes out ("HH:MM" Addis Ababa): the saved times, else both at the old single hour. */
+export function dailyPickTimes(s: { hourEat: number; times?: Record<DailyPickGroup, string> }): Record<DailyPickGroup, string> {
+  const fallback = `${String(s.hourEat).padStart(2, "0")}:00`;
+  return { pay: s.times?.pay ?? fallback, intl: s.times?.intl ?? fallback };
+}
+
+/** Minutes after midnight for "HH:MM". */
+export const minutesOfDay = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
 /** Names of the two sets, for the admin's messages. */
 export const DAILY_PICK_SET_NAME: Record<DailyPickGroup, string> = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailySlide, dailySlidePath, parseDailySlide, pickDailyJobs, type PickableJob } from "../src/daily-picks";
+import { dailyPickTimes, dailySlide, dailySlidePath, minutesOfDay, parseDailySlide, pickDailyJobs, type PickableJob } from "../src/daily-picks";
 
 const now = new Date("2026-12-10T13:00:00Z");
 let n = 0;
@@ -84,5 +84,13 @@ describe("daily slide text", () => {
     const s = dailySlide(job({ title: "Woreda-Level  Project   Coordinator", company: "Save  the Children", employerType: "ngo" }), "intl");
     expect(s.title).toBe("Woreda-Level Project Coordinator");
     expect(s.company).toBe("Save the Children");
+  });
+});
+
+describe("dailyPickTimes", () => {
+  it("saved times per set, else both at the old single hour", () => {
+    expect(dailyPickTimes({ hourEat: 9 })).toEqual({ pay: "09:00", intl: "09:00" });
+    expect(dailyPickTimes({ hourEat: 9, times: { pay: "12:30", intl: "19:00" } })).toEqual({ pay: "12:30", intl: "19:00" });
+    expect(minutesOfDay("19:05")).toBe(1145);
   });
 });

@@ -81,16 +81,17 @@ export default function SettingsAdminPage() {
 
       <Section
         title="Daily TikTok slides"
-        description="Every admin gets two slideshows from the last 24 hours: top paying jobs and top NGO and international jobs (employer named), three slides each, one job per slide, plus a caption to paste. You add the opening and closing slides. How to apply is never shown."
+        description="Every admin gets two slideshows as files, each at its own time: top paying jobs and top NGO and international jobs (employer named), three slides each, one job per slide, plus a caption to paste. Jobs from the last 48 hours that weren't in an earlier slideshow. You add the opening and closing slides. How to apply is never shown."
       >
         <Toggle
           label="Send the daily slides"
-          description={draft.dailyPicks.enabled ? `On: every day at ${String(draft.dailyPicks.hourEat).padStart(2, "0")}:00 Addis time.` : "Off."}
+          description={draft.dailyPicks.enabled ? `On: top paying at ${draft.dailyPicks.times.pay}, NGO and international at ${draft.dailyPicks.times.intl}, Addis time.` : "Off."}
           checked={draft.dailyPicks.enabled}
           onChange={(enabled) => set({ dailyPicks: { ...draft.dailyPicks, enabled } })}
         />
-        <div className="mt-3">
-          <NumberField label="Hour (Addis time, 0 to 23)" value={draft.dailyPicks.hourEat} min={0} max={23} onChange={(hourEat) => set({ dailyPicks: { ...draft.dailyPicks, hourEat } })} />
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <TimeField label="Top paying (Addis time)" value={draft.dailyPicks.times.pay} onChange={(pay) => set({ dailyPicks: { ...draft.dailyPicks, times: { ...draft.dailyPicks.times, pay } } })} />
+          <TimeField label="NGO and international" value={draft.dailyPicks.times.intl} onChange={(intl) => set({ dailyPicks: { ...draft.dailyPicks, times: { ...draft.dailyPicks.times, intl } } })} />
         </div>
         {settings.data && (
           <div className="mt-4 grid grid-cols-2 gap-3">
@@ -209,6 +210,21 @@ function NumberField({ label, value, min, max, onChange }: { label: string; valu
         value={String(value)}
         onChange={(e) => onChange(Math.min(max, Math.max(min, Number(e.target.value.replace(/\D/g, "")) || min)))}
         className="mt-1 h-10 w-full rounded-lg border border-separator px-3 text-[15px] text-text"
+      />
+    </label>
+  );
+}
+
+/** A time of day, "HH:MM" (24-hour). */
+function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (hhmm: string) => void }) {
+  return (
+    <label className="text-[12px] font-medium text-hint">
+      {label}
+      <input
+        type="time"
+        value={value}
+        onChange={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && onChange(e.target.value)}
+        className="mt-1 h-10 w-full rounded-lg border border-separator bg-surface px-3 text-[15px] text-text"
       />
     </label>
   );
