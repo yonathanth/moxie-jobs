@@ -136,7 +136,7 @@ export class DailyPicks {
       const caption = dailyPicksCaption(g, env().TELEGRAM_BOT_USERNAME ?? null);
       for (const chat of chats) {
         try {
-          await sendAlbum(chat, slides);
+          await sendAlbum(chat, slides, { asFiles: true }); // files: full quality for TikTok
           await sendMessage(chat, `<b>${esc(DAILY_PICK_SET_NAME[g])}: caption to paste</b>\n\n${esc(caption)}`);
           await sendMessage(chat, `<b>Jobs on these slides</b>\n\n${list}`);
         } catch (err) {

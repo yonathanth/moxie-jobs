@@ -63,12 +63,12 @@ async function fonts() {
 export async function cardResponse(
   node: React.ReactElement,
   /** Draw at `size`, then optionally resize to `out` (e.g. 1280×720 → BotFather's 640×360). */
-  opts: { size?: { width: number; height: number }; out?: { width: number; height: number }; png?: boolean } = {},
+  opts: { size?: { width: number; height: number }; out?: { width: number; height: number }; png?: boolean; quality?: number } = {},
 ): Promise<Response> {
   const drawn = Buffer.from(await new ImageResponse(node, { ...(opts.size ?? SIZE), fonts: await fonts() }).arrayBuffer());
   let img = sharp(drawn);
   if (opts.out) img = img.resize(opts.out.width, opts.out.height);
-  const body = opts.png ? await img.png().toBuffer() : await img.jpeg({ quality: 90 }).toBuffer();
+  const body = opts.png ? await img.png().toBuffer() : await img.jpeg({ quality: opts.quality ?? 90 }).toBuffer();
   return new Response(new Uint8Array(body), {
     headers: { "Content-Type": opts.png ? "image/png" : "image/jpeg", "Cache-Control": "public, max-age=3600, s-maxage=3600" },
   });

@@ -53,7 +53,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
         </div>
       </div>
     </div>,
-    { size: SIZE },
+    { size: SIZE, quality: 95 },
   );
 }
 
