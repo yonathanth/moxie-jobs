@@ -16,6 +16,8 @@ export class SlideBackgroundsController {
     if (!img) throw new NotFoundException();
     res.setHeader("Content-Type", "image/jpeg");
     res.setHeader("Cache-Control", "public, max-age=60");
+    // helmet's default (same-origin) stops the admin page on the web app's domain from showing it.
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.end(img);
   }
 }
