@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import type { Prisma, User } from "@ethio/db";
+import { Prisma, type User } from "@ethio/db";
 import {
   employerLabel,
   locationText,
@@ -10,6 +10,7 @@ import {
   type AdminOverviewDto,
   type AdminSettingsDto,
   type AdminSourceDto,
+  type DailyPickGroup,
   type ReviewPage,
 } from "@ethio/shared";
 import { decodeCursor, encodeCursor } from "../jobs/jobs.mapper";
@@ -151,7 +152,37 @@ export class AdminService {
       welcomePaywall: s.welcomePaywall,
       winback: s.winback,
       dailyPicks: s.dailyPicks,
+      slideBackgrounds: await this.slideBackgroundTimes(),
     };
+  }
+
+  /* ---------- Daily slide background photos (Setting rows `slideBg:<set>` = { data: base64 JPEG, at }) ---------- */
+
+  private async slideBackgroundTimes(): Promise<AdminSettingsDto["slideBackgrounds"]> {
+    const rows = await this.prisma.$queryRaw<{ key: string; at: string | null }[]>(
+      Prisma.sql`SELECT key, value->>'at' AS at FROM "Setting" WHERE key IN ('slideBg:pay', 'slideBg:intl')`,
+    );
+    const at = (g: string) => rows.find((r) => r.key === `slideBg:${g}`)?.at ?? null;
+    return { pay: at("pay"), intl: at("intl") };
+  }
+
+  /** Stores a set's background photo: a JPEG (the browser resizes it to 1080×1920 first). */
+  async setSlideBackground(group: DailyPickGroup, body: unknown): Promise<{ at: string }> {
+    if (!Buffer.isBuffer(body) || body.length < 1000) throw new BadRequestException("Send the photo as a JPEG");
+    if (body[0] !== 0xff || body[1] !== 0xd8) throw new BadRequestException("The photo must be a JPEG");
+    if (body.length > 2_500_000) throw new BadRequestException("The photo is too large (2.5 MB at most)");
+    const at = new Date().toISOString();
+    const key = `slideBg:${group}`;
+    const value = { data: body.toString("base64"), at };
+    await this.prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    return { at };
+  }
+
+  /** The photo's bytes, for the slide renderer; null = none uploaded. */
+  async slideBackground(group: DailyPickGroup): Promise<Buffer | null> {
+    const row = await this.prisma.setting.findUnique({ where: { key: `slideBg:${group}` } });
+    const data = (row?.value as { data?: string } | null)?.data;
+    return data ? Buffer.from(data, "base64") : null;
   }
 
   /** Writes each given key as its own Setting row (full values, so what you see is what's stored). */

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { RowsSkeleton } from "@/components/skeletons";
 import type { AdminSettingsDto } from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { useAdminSettings, useSaveSettings, useSendDailyPicks } from "@/components/admin/hooks";
+import { useAdminSettings, useSaveSettings, useSendDailyPicks, useUploadSlideBackground } from "@/components/admin/hooks";
+import { API_URL } from "@/lib/config";
 import { Button, Chip, ChipGroup, ErrorText, Section, StickyFooter, Toggle } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 
@@ -80,7 +81,7 @@ export default function SettingsAdminPage() {
 
       <Section
         title="Daily TikTok slides"
-        description="Every admin gets a slideshow of the best jobs from the last 24 hours (cover, NGO and international, open to many, high pay, closing slide) plus a caption to paste. Employers of NGO and international jobs and how to apply are never shown."
+        description="Every admin gets two slideshows from the last 24 hours: top paying jobs and top NGO and international jobs (employer named), three slides each, one job per slide, plus a caption to paste. You add the opening and closing slides. How to apply is never shown."
       >
         <Toggle
           label="Send the daily slides"
@@ -91,6 +92,12 @@ export default function SettingsAdminPage() {
         <div className="mt-3">
           <NumberField label="Hour (Addis time, 0 to 23)" value={draft.dailyPicks.hourEat} min={0} max={23} onChange={(hourEat) => set({ dailyPicks: { ...draft.dailyPicks, hourEat } })} />
         </div>
+        {settings.data && (
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <SlideBackground group="pay" label="Top paying jobs" at={settings.data.slideBackgrounds.pay} />
+            <SlideBackground group="intl" label="NGO and international" at={settings.data.slideBackgrounds.intl} />
+          </div>
+        )}
         <SendDailyPicksNow />
       </Section>
 
@@ -204,6 +211,65 @@ function NumberField({ label, value, min, max, onChange }: { label: string; valu
         className="mt-1 h-10 w-full rounded-lg border border-separator px-3 text-[15px] text-text"
       />
     </label>
+  );
+}
+
+/** Any photo → a 1080×1920 JPEG, cropped to fill (like CSS object-fit: cover). */
+async function toSlideJpeg(file: File): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("That file isn't a photo we can read"));
+      i.src = url;
+    });
+    const W = 1080;
+    const H = 1920;
+    const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+    const w = img.naturalWidth * scale;
+    const h = img.naturalHeight * scale;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    canvas.getContext("2d")!.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't prepare the photo"))), "image/jpeg", 0.85));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** One set's background photo: what's there now, and Change photo. */
+function SlideBackground({ group, label, at }: { group: "pay" | "intl"; label: string; at: string | null }) {
+  const upload = useUploadSlideBackground();
+  const [error, setError] = useState<string | null>(null);
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    try {
+      await upload.mutateAsync({ group, jpeg: await toSlideJpeg(file) });
+      haptic.success();
+    } catch (e) {
+      haptic.error();
+      setError(e instanceof Error ? e.message : "Couldn't upload the photo");
+    }
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-[12px] font-medium text-hint">{label}</p>
+      <div className="relative aspect-[9/16] overflow-hidden rounded-xl border border-separator bg-[linear-gradient(170deg,#1f3a5f_0%,#2b2f36_55%,#1d1f22_100%)]">
+        {at && (
+          // eslint-disable-next-line @next/next/no-img-element -- a plain preview of the stored photo
+          <img src={`${API_URL}/public/slide-backgrounds/${group}?v=${encodeURIComponent(at)}`} alt="" className="size-full object-cover" />
+        )}
+        {!at && <p className="absolute inset-x-0 bottom-2 text-center text-[11px] text-white/70">Default background</p>}
+      </div>
+      <label className="cursor-pointer rounded-lg border border-separator px-3 py-2 text-center text-[13px] font-semibold active:bg-neutral-50">
+        {upload.isPending ? "Uploading…" : "Change photo"}
+        <input type="file" accept="image/*" className="hidden" disabled={upload.isPending} onChange={(e) => void onFile(e.target.files?.[0])} />
+      </label>
+      {error && <ErrorText>{error}</ErrorText>}
+    </div>
   );
 }
 

@@ -343,6 +343,8 @@ export interface AdminSettingsDto {
   welcomePaywall: { enabled: boolean; delaySeconds: number };
   winback: { enabled: boolean; delayMinutes: number };
   dailyPicks: { enabled: boolean; hourEat: number };
+  /** Background photo of each daily slide set: when it was uploaded (ISO), null = the plain default. */
+  slideBackgrounds: Record<"pay" | "intl", string | null>;
 }
 
 export const ADMIN_USER_PLAN_FILTERS = ["all", "free", "pro", "career", "expired"] as const;

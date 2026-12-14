@@ -19,6 +19,8 @@ async function bootstrap() {
   app.use(compression({ threshold: 1024 }));
   app.enableCors({ origin: env.CORS_ORIGINS, credentials: false, maxAge: 600 });
   app.useBodyParser("json", { limit: "256kb" });
+  // Admin → Settings → slide background photos (1080×1920 JPEG, resized in the browser): only this content type.
+  app.useBodyParser("raw", { type: "image/jpeg", limit: "3mb" });
   app.enableShutdownHooks();
 
   await app.listen(env.PORT, "0.0.0.0");

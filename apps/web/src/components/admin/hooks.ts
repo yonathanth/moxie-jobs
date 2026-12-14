@@ -44,6 +44,16 @@ export function useAdminSettings() {
   return useQuery({ queryKey: ["admin", "settings"], queryFn: () => api.admin.settings(token) });
 }
 
+/** Uploads a daily slide set's background photo (already a 1080×1920 JPEG), then reloads the settings. */
+export function useUploadSlideBackground() {
+  const { token } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ group, jpeg }: { group: "pay" | "intl"; jpeg: Blob }) => api.admin.slideBackground(token, group, jpeg),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "settings"] }),
+  });
+}
+
 export function useSaveSettings() {
   const { token } = useSession();
   const qc = useQueryClient();

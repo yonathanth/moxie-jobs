@@ -3,7 +3,7 @@ import type { PublicJobDto } from "@ethio/shared";
 import { API_URL } from "./config";
 
 /** Server-side API base: the internal address when set (same machine), else the public one. */
-const SERVER_API_URL = (process.env.API_INTERNAL_URL ?? API_URL).replace(/\/$/, "");
+export const SERVER_API_URL = (process.env.API_INTERNAL_URL ?? API_URL).replace(/\/$/, "");
 
 /** A shared job, for /j/:id and its preview image. Cached 5 min; null if missing. */
 export const getPublicJob = cache(async (id: string): Promise<PublicJobDto | null> => {

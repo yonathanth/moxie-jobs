@@ -1,178 +1,170 @@
-import { DAILY_PICKS_COPY, type DailyPickGroup, type PublicJobDto } from "@ethio/shared";
-import { getPublicJob, shortDate } from "@/lib/publicJob";
-import { ACCENT, ACCENT_SOFT, ACCENT_STRONG, EMERALD, EMERALD_SOFT, HINT, INK, LINE, LOGO_URI, MOXIE_URI, cardResponse } from "@/lib/og/kit";
-import { APP_NAME, BOT_USERNAME } from "@/lib/config";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { parseDailySlide, type DailySlide } from "@ethio/shared";
+import { SERVER_API_URL } from "@/lib/publicJob";
+import { ACCENT, ACCENT_SOFT, ACCENT_STRONG, HINT, INK, LINE, cardResponse } from "@/lib/og/kit";
+import { LUCIDE_PATHS } from "@/lib/og/lucide-paths";
 
 /**
- * The daily TikTok slideshow (vertical 1080×1920), sent to admins by the worker (`content/daily-picks.ts`):
+ * The daily TikTok slides (vertical 1080×1920), sent to admins by the worker (`content/daily-picks.ts`), one job each:
  *
- *   /og/slide/cover?n=12&d=2026-12-10     /og/slide/intl?ids=<id>,<id>,<id>,<id>
- *   /og/slide/open?ids=…                  /og/slide/pay?ids=…              /og/slide/cta
+ *   /og/slide/job?p=<data>&sig=<hmac>
  *
- * Inputs are job ids and numbers only (job data comes from the public job API, which already hides the employer,
- * salary and experience of NGO and international jobs); never how to apply. Amharic text from DAILY_PICKS_COPY.
+ * The set's background photo (Admin → Settings, from the API), the job title and one point (the pay, or who is
+ * hiring) in large type, then the job as its card looks in the app. The data is signed by the worker
+ * (CARD_SIGNING_SECRET) because it can name the employer of an NGO job, and so the route prints only what we send.
+ * Never how to apply.
  */
 
 const SIZE = { width: 1080, height: 1920 };
 const FONT = "Geist, Noto Sans Ethiopic";
-const GROUPS: DailyPickGroup[] = ["intl", "open", "pay"];
+const DAY = 24 * 3_600_000;
 
 export async function GET(req: Request, { params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
   const q = new URL(req.url).searchParams;
+  const p = q.get("p");
+  if (kind !== "job" || !p || p.length > 4000 || !validSignature(p, q.get("sig"))) return new Response("Not found", { status: 404 });
+  const slide = parseDailySlide(p);
+  if (!slide) return new Response("Not found", { status: 404 });
+  const background = await backgroundUri(slide.g);
 
-  if (kind === "cover") {
-    const n = Math.min(99, Math.max(0, Number(q.get("n")) || 0));
-    const d = q.get("d");
-    const date = d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T09:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Addis_Ababa" }) : null;
-    return cardResponse(
-      <Slide>
-        <div style={{ display: "flex", flexDirection: "column", marginTop: 120 }}>
-          {date && <div style={{ display: "flex", fontSize: 40, fontWeight: 700, color: ACCENT_STRONG }}>{date}</div>}
-          <div style={{ display: "flex", marginTop: 24, fontSize: 132, fontWeight: 700, lineHeight: 1.15, letterSpacing: -2 }}>{DAILY_PICKS_COPY.coverTitle}</div>
-          <div style={{ display: "flex", marginTop: 30, fontSize: 48, lineHeight: 1.35, color: HINT, maxWidth: 880 }}>{DAILY_PICKS_COPY.coverSub}</div>
-          {n > 0 && (
-            <div style={{ display: "flex", alignItems: "baseline", gap: 18, marginTop: 60 }}>
-              <div style={{ display: "flex", fontSize: 150, fontWeight: 700, color: ACCENT, letterSpacing: -4 }}>{String(n)}</div>
-              <div style={{ display: "flex", fontSize: 52, fontWeight: 700 }}>ስራዎች</div>
+  return cardResponse(
+    <div style={{ position: "relative", width: "100%", height: "100%", display: "flex", flexDirection: "column", fontFamily: FONT, color: "white", background: "linear-gradient(170deg, #1f3a5f 0%, #2b2f36 55%, #1d1f22 100%)" }}>
+      {background && (
+        // eslint-disable-next-line @next/next/no-img-element -- next/og
+        <img src={background} width={1080} height={1920} alt="" style={{ position: "absolute", top: 0, left: 0, width: 1080, height: 1920, objectFit: "cover" }} />
+      )}
+      {/* Darker at the top so the title reads on any photo. */}
+      <div style={{ position: "absolute", top: 0, left: 0, width: 1080, height: 1920, display: "flex", background: "linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.25) 45%, rgba(0,0,0,0.35) 100%)" }} />
+      {/* Centred, clear of TikTok's top bar and bottom caption. */}
+      <div style={{ position: "relative", display: "flex", flexDirection: "column", justifyContent: "center", padding: "180px 80px 300px", flex: 1 }}>
+        <div style={{ display: "flex", fontSize: headline(slide.title).length > 40 ? 78 : 92, fontWeight: 700, lineHeight: 1.08, letterSpacing: -2, maxWidth: 920, textShadow: "0 4px 24px rgba(0,0,0,0.35)" }}>
+          {headline(slide.title)}
+        </div>
+        {slide.point && (
+          <div style={{ display: "flex", marginTop: 40 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "18px 34px", borderRadius: 999, background: ACCENT, color: "white", fontSize: 50, fontWeight: 700, maxWidth: 920 }}>
+              {slide.point}
             </div>
-          )}
-          <div style={{ display: "flex", flexDirection: "column", gap: 18, marginTop: 50 }}>
-            {GROUPS.map((g, i) => (
-              <div key={g} style={{ display: "flex", alignItems: "center", gap: 20 }}>
-                <div style={{ display: "flex", width: 56, height: 56, borderRadius: 999, background: ACCENT_SOFT, color: ACCENT_STRONG, fontSize: 30, fontWeight: 700, alignItems: "center", justifyContent: "center" }}>
-                  {String(i + 1)}
-                </div>
-                <div style={{ display: "flex", fontSize: 44, fontWeight: 700 }}>{DAILY_PICKS_COPY.groups[g].title}</div>
-              </div>
-            ))}
           </div>
+        )}
+        <div style={{ display: "flex", marginTop: 90 }}>
+          <JobCard s={slide} />
         </div>
-        {/* eslint-disable-next-line @next/next/no-img-element -- next/og */}
-        <img src={MOXIE_URI} width={360} height={360} alt="" style={{ position: "absolute", right: 40, bottom: 130 }} />
-      </Slide>,
-      { size: SIZE },
-    );
-  }
-
-  if (kind === "cta") {
-    return cardResponse(
-      <Slide>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", marginTop: 200 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- next/og */}
-          <img src={MOXIE_URI} width={420} height={420} alt="" />
-          <div style={{ display: "flex", marginTop: 40, fontSize: 92, fontWeight: 700, lineHeight: 1.2, letterSpacing: -1, maxWidth: 940, textAlign: "center", justifyContent: "center" }}>
-            {DAILY_PICKS_COPY.ctaTitle}
-          </div>
-          <div style={{ display: "flex", marginTop: 34, fontSize: 46, lineHeight: 1.35, color: HINT, maxWidth: 900, textAlign: "center", justifyContent: "center" }}>
-            {DAILY_PICKS_COPY.ctaSub}
-          </div>
-          <div style={{ display: "flex", marginTop: 70, padding: "34px 70px", borderRadius: 32, background: INK, color: "white", fontSize: 56, fontWeight: 700 }}>
-            {DAILY_PICKS_COPY.ctaButton}
-          </div>
-          <div style={{ display: "flex", marginTop: 40, fontSize: 52, fontWeight: 700, color: ACCENT_STRONG }}>{`@${BOT_USERNAME}`}</div>
-        </div>
-      </Slide>,
-      { size: SIZE },
-    );
-  }
-
-  if ((GROUPS as string[]).includes(kind)) {
-    const group = kind as DailyPickGroup;
-    const ids = (q.get("ids") ?? "").split(",").filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 4);
-    const jobs = (await Promise.all(ids.map((id) => getPublicJob(id)))).filter((j): j is PublicJobDto => !!j);
-    if (!jobs.length) return new Response("Not found", { status: 404 });
-    const copy = DAILY_PICKS_COPY.groups[group];
-    return cardResponse(
-      <Slide>
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "center", paddingBottom: 40 }}>
-          <div style={{ display: "flex", fontSize: 76, fontWeight: 700, lineHeight: 1.2, letterSpacing: -1 }}>{copy.title}</div>
-          <div style={{ display: "flex", marginTop: 16, fontSize: 38, lineHeight: 1.35, color: HINT, maxWidth: 940 }}>{copy.sub}</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 26, marginTop: 50 }}>
-            {jobs.map((j) => (
-              <JobBox key={j.id} job={j} group={group} />
-            ))}
-          </div>
-        </div>
-      </Slide>,
-      { size: SIZE },
-    );
-  }
-
-  return new Response("Not found", { status: 404 });
+      </div>
+    </div>,
+    { size: SIZE },
+  );
 }
 
-/** Frame of every slide: logo and name on top, the bot at the bottom. */
-function Slide({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      style={{
-        position: "relative",
-        width: "100%",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-        padding: "90px 76px 80px",
-        background: `radial-gradient(110% 60% at 0% 0%, ${ACCENT_SOFT} 0%, #fdfdfd 60%)`,
-        fontFamily: FONT,
-        color: INK,
-      }}
-    >
-      <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- next/og */}
-          <img src={LOGO_URI} width={78} height={78} alt="" />
-          <div style={{ display: "flex", fontSize: 44, fontWeight: 700 }}>{APP_NAME}</div>
-        </div>
-        {children}
-      </div>
-      <div style={{ display: "flex", justifyContent: "center", fontSize: 36, color: HINT }}>{`Telegram · @${BOT_USERNAME}`}</div>
-    </div>
-  );
+/** The set's uploaded photo as a data URI; null = none (the plain gradient). */
+async function backgroundUri(group: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${SERVER_API_URL}/public/slide-backgrounds/${group}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return null;
+    return `data:image/jpeg;base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
+/** HMAC of the slide data; the worker signs it the same way (`content/daily-picks.ts`). */
+function validSignature(value: string, sig: string | null): boolean {
+  const secret = process.env.CARD_SIGNING_SECRET;
+  if (!secret || !sig) return false;
+  const want = createHmac("sha256", secret).update(value).digest("hex").slice(0, 32);
+  return sig.length === want.length && timingSafeEqual(Buffer.from(sig), Buffer.from(want));
+}
+
+/** A lucide icon as an image (next/og can't render lucide-react). */
+function Icon({ name, size, color, stroke = 2 }: { name: string; size: number; color: string; stroke?: number }) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">${LUCIDE_PATHS[name] ?? LUCIDE_PATHS.other}</svg>`;
+  // eslint-disable-next-line @next/next/no-img-element -- next/og
+  return <img src={`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`} width={size} height={size} alt="" />;
+}
+
+/** The big title: long ones lose their subtitle ("Project Coordinator – FGM, Child Marriage…" → "Project Coordinator"). */
+function headline(title: string): string {
+  if (title.length <= 48) return title;
+  const head = title.split(/\s[–—-]\s|\s\(|:\s/)[0]!.trim();
+  return clip(head.length >= 8 ? head : title, 60);
 }
 
 const clip = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t);
 
-/** One job: title, who's hiring, then place · deadline (and the pay on the high-pay slide). Never how to apply. */
-function JobBox({ job, group }: { job: PublicJobDto; group: DailyPickGroup }) {
-  const who = job.company ?? job.hirer;
-  const facts = [job.location, job.deadline && !job.closed ? `${DAILY_PICKS_COPY.deadline}: ${shortDate(job.deadline)}` : null].filter((x): x is string => !!x);
-  const extra = group === "open" ? job.experience : null;
-  return (
-    <div style={{ display: "flex", flexDirection: "column", padding: "30px 36px", borderRadius: 30, border: `3px solid ${LINE}`, background: "white" }}>
-      <div style={{ display: "flex", fontSize: 46, fontWeight: 700, lineHeight: 1.2, letterSpacing: -0.5 }}>{clip(job.title, 70)}</div>
-      <div style={{ display: "flex", marginTop: 10, fontSize: 34, color: group === "intl" ? ACCENT_STRONG : HINT, fontWeight: group === "intl" ? 700 : 400 }}>
-        {clip(who, 48)}
-      </div>
-      {group === "pay" && job.salary && (
-        <div style={{ display: "flex", marginTop: 16, fontSize: 44, fontWeight: 700, color: EMERALD }}>{`${DAILY_PICKS_COPY.salary}: ${clip(job.salary, 40)}`}</div>
-      )}
-      {(facts.length > 0 || extra) && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 18 }}>
-          {extra && <Pill tone="emerald">{clip(extra, 30)}</Pill>}
-          {facts.map((f) => (
-            <Pill key={f}>{f}</Pill>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+function daysLeftText(deadline: string | null): string | null {
+  if (!deadline) return null;
+  const days = Math.ceil((new Date(deadline).getTime() - Date.now()) / DAY);
+  if (days < 0) return null;
+  return days === 0 ? "Closes today" : days === 1 ? "1 day left" : `${days} days left`;
 }
 
-function Pill({ children, tone }: { children: React.ReactNode; tone?: "emerald" }) {
+function postedAgo(iso: string): string {
+  const mins = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "Yesterday" : `${days}d ago`;
+}
+
+/** The job card as it looks in the Mini App's job list (components/jobs/JobCard.tsx), at 2× size. */
+function JobCard({ s }: { s: DailySlide }) {
+  const who = [s.company, s.employer].filter(Boolean).join(" · ") || "Employer not stated";
+  const fresh = Date.now() - new Date(s.posted).getTime() < DAY;
+  const left = daysLeftText(s.deadline);
+  const meta = { display: "flex", alignItems: "center", gap: 8, fontSize: 25, color: HINT } as const;
   return (
-    <div
-      style={{
-        display: "flex",
-        padding: "8px 20px",
-        borderRadius: 999,
-        fontSize: 30,
-        background: tone === "emerald" ? EMERALD_SOFT : "#f4f5f7",
-        color: tone === "emerald" ? EMERALD : INK,
-      }}
-    >
-      {children}
+    <div style={{ display: "flex", flexDirection: "column", width: 920, borderRadius: 40, background: "white", color: INK, border: `2px solid ${LINE}`, boxShadow: "0 40px 80px -30px rgba(0,0,0,0.55)" }}>
+      <div style={{ display: "flex", flexDirection: "column", padding: "38px 38px 30px" }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 26 }}>
+          <div style={{ display: "flex", width: 84, height: 84, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 22, border: `2px solid ${LINE}`, background: "#fafafa" }}>
+            <Icon name={s.fn ?? "other"} size={38} color={ACCENT_STRONG} />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
+              <div style={{ display: "flex", flex: 1, fontSize: 34, fontWeight: 700, lineHeight: 1.25 }}>{clip(s.title, 70)}</div>
+              {fresh && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, padding: "6px 16px", borderRadius: 999, background: ACCENT_SOFT, color: ACCENT_STRONG, fontSize: 23, fontWeight: 700 }}>
+                  <div style={{ display: "flex", width: 11, height: 11, borderRadius: 999, background: ACCENT }} />
+                  New
+                </div>
+              )}
+            </div>
+            <div style={{ display: "flex", marginTop: 6, fontSize: 27, color: HINT }}>{clip(who, 46)}</div>
+          </div>
+        </div>
+        {s.summary && <div style={{ display: "flex", marginTop: 22, fontSize: 27, lineHeight: 1.5, color: "#2a2d33" }}>{clip(s.summary, 118)}</div>}
+        <div style={{ display: "flex", alignItems: "center", gap: 28, marginTop: 24 }}>
+          {s.location && (
+            <div style={meta}>
+              <Icon name="mapPin" size={26} color={HINT} />
+              {clip(s.location, 26)}
+            </div>
+          )}
+          {left && (
+            <div style={meta}>
+              <Icon name="clock" size={26} color={HINT} />
+              {left}
+            </div>
+          )}
+          <div style={{ display: "flex", marginLeft: "auto", fontSize: 25, color: "#9ca3af" }}>{postedAgo(s.posted)}</div>
+        </div>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 34, padding: "22px 38px 26px", borderTop: "2px solid #f0f1f3" }}>
+        <div style={{ ...meta, fontSize: 28, fontWeight: 700, color: "#4b5058" }}>
+          <Icon name="bookmark" size={30} color="#4b5058" />
+          Save
+        </div>
+        <div style={{ ...meta, fontSize: 28, fontWeight: 700, color: "#4b5058" }}>
+          <Icon name="share2" size={30} color="#4b5058" />
+          Share
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: "auto", fontSize: 29, fontWeight: 700, color: ACCENT_STRONG }}>
+          See details
+          <Icon name="chevronRight" size={32} color={ACCENT_STRONG} />
+        </div>
+      </div>
     </div>
   );
 }

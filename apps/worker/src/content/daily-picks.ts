@@ -1,12 +1,13 @@
 import { Prisma } from "@ethio/db";
+import { createHmac } from "node:crypto";
 import {
   DAILY_PICK_GROUPS,
-  DAILY_PICKS_COPY,
-  dailyPickSlides,
+  DAILY_PICK_SET_NAME,
   dailyPicksCaption,
+  dailySlide,
+  dailySlidePath,
   pickDailyJobs,
   startOfDayEat,
-  type DailyPickGroup,
 } from "@ethio/shared";
 import { prisma } from "../db";
 import { env } from "../env";
@@ -16,8 +17,8 @@ import { loadSettings } from "../delivery/matcher";
 
 /**
  * Daily TikTok slides (Admin → Settings → Daily TikTok slides): at `settings.dailyPicks.hourEat` (default 16:00
- * Addis) every admin (ADMIN_TELEGRAM_IDS) gets an album (cover, NGO & international, open to many, high pay,
- * call to action; see @ethio/shared daily-picks.ts), then the caption to paste and the list of jobs used.
+ * Addis) every admin (ADMIN_TELEGRAM_IDS) gets two albums, top paying jobs and top NGO / international jobs, one job
+ * per slide (see @ethio/shared daily-picks.ts), each followed by its caption to paste and the jobs used.
  * "Send me today's slides now" (Admin → Settings) leaves a request (Setting `dailyPicksRequest`) that this picks up
  * within a minute and sends to that admin only. State (last day sent, jobs featured lately) is the Setting row
  * `dailyPicksState`, so a restart never sends twice and a job isn't featured two days running.
@@ -114,33 +115,34 @@ export class DailyPicks {
     const groups = pickDailyJobs(jobs, { now, exclude, views: new Map(views.map((v) => [v.jobId!, v._count])) });
     const total = DAILY_PICK_GROUPS.reduce((a, g) => a + groups[g].length, 0);
 
-    if (total === 0) {
-      for (const chat of chats) await sendMessage(chat, "<b>Daily TikTok slides</b>\n\nNo jobs to feature from the last 24 hours.").catch(() => undefined);
+    const secret = env().CARD_SIGNING_SECRET;
+    if (total === 0 || !secret) {
+      const why = !secret ? "CARD_SIGNING_SECRET isn't set on the worker." : "No jobs to feature from the last 24 hours.";
+      for (const chat of chats) await sendMessage(chat, `<b>Daily TikTok slides</b>\n\n${why}`).catch(() => undefined);
       return;
     }
-
-    const slides = dailyPickSlides(groups, now);
+    const sign = (v: string) => createHmac("sha256", secret).update(v).digest("hex").slice(0, 32);
     const byId = new Map(jobs.map((j) => [j.id, j]));
     const base = env().WEB_APP_URL.replace(/\/$/, "");
-    const list = DAILY_PICK_GROUPS.filter((g) => groups[g].length).map((g: DailyPickGroup) =>
-      [
-        `<b>${esc(DAILY_PICKS_COPY.groups[g].title)}</b>`,
-        ...groups[g].map((id) => {
-          const j = byId.get(id)!;
-          return `• <a href="${base}/app/jobs/${id}">${esc(j.title)}</a>${j.company ? ` · ${esc(j.company)}` : ""}`;
-        }),
-      ].join("\n"),
-    );
-    const caption = dailyPicksCaption(total, env().TELEGRAM_BOT_USERNAME ?? null);
 
-    for (const chat of chats) {
-      try {
-        await sendAlbum(chat, slides);
-        await sendMessage(chat, `<b>Caption to paste</b>\n\n${esc(caption)}`);
-        await sendMessage(chat, `<b>Jobs on today's slides</b> (for you; not shown on TikTok)\n\n${list.join("\n\n")}`);
-      } catch (err) {
-        log.warn({ chat: chat.toString(), error: String(err) }, "daily picks send failed");
-        await sendMessage(chat, `Daily TikTok slides couldn't be made: ${esc(String(err)).slice(0, 300)}`).catch(() => undefined);
+    for (const g of DAILY_PICK_GROUPS) {
+      const picked = groups[g].map((id) => byId.get(id)!);
+      if (!picked.length) {
+        for (const chat of chats) await sendMessage(chat, `<b>${esc(DAILY_PICK_SET_NAME[g])}</b>\n\nNo jobs for this set today.`).catch(() => undefined);
+        continue;
+      }
+      const slides = picked.map((j) => dailySlidePath(dailySlide(j, g), sign));
+      const list = picked.map((j) => `• <a href="${base}/app/jobs/${j.id}">${esc(j.title)}</a>${j.company ? ` · ${esc(j.company)}` : ""}`).join("\n");
+      const caption = dailyPicksCaption(g, env().TELEGRAM_BOT_USERNAME ?? null);
+      for (const chat of chats) {
+        try {
+          await sendAlbum(chat, slides);
+          await sendMessage(chat, `<b>${esc(DAILY_PICK_SET_NAME[g])}: caption to paste</b>\n\n${esc(caption)}`);
+          await sendMessage(chat, `<b>Jobs on these slides</b>\n\n${list}`);
+        } catch (err) {
+          log.warn({ chat: chat.toString(), set: g, error: String(err) }, "daily picks send failed");
+          await sendMessage(chat, `${esc(DAILY_PICK_SET_NAME[g])} couldn't be made: ${esc(String(err)).slice(0, 300)}`).catch(() => undefined);
+        }
       }
     }
     log.info({ chats: chats.length, jobs: total }, "daily picks sent");

@@ -1,9 +1,12 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
+import type { Request } from "express";
 import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
 import {
   ADMIN_USER_PLAN_FILTERS,
   ANALYTICS_RANGES,
+  DAILY_PICK_GROUPS,
+  type DailyPickGroup,
   type AdminAnalyticsDto,
   type AnalyticsRange,
   BROADCAST_AUDIENCES,
@@ -159,6 +162,13 @@ export class AdminController {
   @Throttle({ default: { ttl: 60_000, limit: 3 } })
   sendDailyPicks(@CurrentUser() admin: User): Promise<void> {
     return this.admin.requestDailyPicks(admin);
+  }
+
+  /** Daily TikTok slides: a set's background photo (raw JPEG body, 1080×1920, resized in the browser). */
+  @Post("daily-picks/background/:group")
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  setSlideBackground(@Param("group", new ZodValidationPipe(z.enum(DAILY_PICK_GROUPS))) group: DailyPickGroup, @Req() req: Request): Promise<{ at: string }> {
+    return this.admin.setSlideBackground(group, req.body);
   }
 
   @Get("sources")
