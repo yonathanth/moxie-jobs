@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CvContent, CvDetailDto, CvGenerateRequest, CvPolishTarget, PackCheckoutRequest } from "@ethio/shared";
+import type { CvContent, CvDetailDto, CvGenerateRequest, PackCheckoutRequest } from "@ethio/shared";
 import { api, uploadCvFile } from "@/lib/api";
 import { useSession } from "../miniapp/session";
 
@@ -103,10 +103,21 @@ function useSpendAi(id: string) {
     qc.setQueryData<CvDetailDto>(["cv", id], (cv) => (cv?.aiLeft ? { ...cv, aiLeft: { ...cv.aiLeft, [kind]: Math.max(0, cv.aiLeft[kind] - 1) } } : cv));
 }
 
-export function usePolishCv(id: string) {
+/** "Do you have any of these?": adds the job's gaps they have (part of tailoring, not metered). */
+export function useAddGaps(id: string) {
+  const { token } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { content?: CvContent; items: { gap: string; detail?: string }[] }) => api.cv.addGaps(token, id, body),
+    onSuccess: (cv) => qc.setQueryData(["cv", id], cv),
+  });
+}
+
+/** Ask AI: does what they ask to the CV (counts as a polish on pack-paid CVs). */
+export function useAiEditCv(id: string) {
   const { token } = useSession();
   const spend = useSpendAi(id);
-  return useMutation({ mutationFn: (body: { content?: CvContent; targets: CvPolishTarget[] | "all" }) => api.cv.polish(token, id, body), onSuccess: () => spend("polish") });
+  return useMutation({ mutationFn: (body: { content?: CvContent; request: string }) => api.cv.aiEdit(token, id, body), onSuccess: () => spend("polish") });
 }
 
 export function useReviewCv(id: string) {

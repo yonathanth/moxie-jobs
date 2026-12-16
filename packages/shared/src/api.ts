@@ -645,7 +645,7 @@ export interface CvGenerateRequest {
   phone?: string;
   /** City / country line, e.g. "Addis Ababa, Ethiopia". */
   location?: string;
-  /** improve: what to focus on ("make it more senior"). */
+  /** What they want improved or changed, in their own words ("make it more senior", "use my work email"): done by the AI. */
   focus?: string;
   /** tailor: the job, and the base CV to tailor (default: the newest base CV). improve: a saved CV to improve (instead of sourceText). */
   jobId?: string;

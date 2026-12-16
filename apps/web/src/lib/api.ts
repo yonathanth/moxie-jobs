@@ -21,8 +21,6 @@ import type {
   CvGenerateRequest,
   CvGenerateResponse,
   CvListDto,
-  CvPolishResponse,
-  CvPolishTarget,
   CvReviewTip,
   CvTemplateDto,
   JobCardDto,
@@ -194,8 +192,10 @@ export const api = {
     remove: (token: string, id: string) => request<void>(`/cv/${id}`, { method: "DELETE", token }),
     send: (token: string, id: string) => request<{ sent: boolean; watermarked: boolean }>(`/cv/${id}/send`, { method: "POST", token, body: "{}" }),
     unlock: (token: string, id: string) => request<CvDetailDto>(`/cv/${id}/unlock`, { method: "POST", token, body: "{}" }),
-    polish: (token: string, id: string, body: { content?: CvContent; targets: CvPolishTarget[] | "all" }) =>
-      request<CvPolishResponse>(`/cv/${id}/polish`, { method: "POST", token, body: JSON.stringify(body) }),
+    aiEdit: (token: string, id: string, body: { content?: CvContent; request: string }) =>
+      request<{ content: CvContent }>(`/cv/${id}/ai-edit`, { method: "POST", token, body: JSON.stringify(body) }),
+    addGaps: (token: string, id: string, body: { content?: CvContent; items: { gap: string; detail?: string }[] }) =>
+      request<CvDetailDto>(`/cv/${id}/add-gaps`, { method: "POST", token, body: JSON.stringify(body) }),
     review: (token: string, id: string, content?: CvContent) =>
       request<{ tips: CvReviewTip[] }>(`/cv/${id}/review`, { method: "POST", token, body: JSON.stringify({ content }) }),
   },

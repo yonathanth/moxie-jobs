@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowRight, Briefcase, Check, Crown, Lightbulb, Loader2, Lock, Plus, Wand, Wand2 } from "lucide-react";
+import { ArrowRight, Briefcase, Check, Crown, Lightbulb, Loader2, Lock, Plus, Wand2 } from "lucide-react";
 import Link from "next/link";
 import type { CvReviewTip } from "@ethio/shared";
-import { JOB_WEIGHT, QUALITY_WEIGHT, overallGain, scoreTone, type CvScore, type PolishTarget, type ScoreCheck } from "@/lib/cv-score";
+import { JOB_WEIGHT, QUALITY_WEIGHT, overallGain, scoreTone, type CvScore, type ScoreCheck } from "@/lib/cv-score";
 import { cx, Sheet } from "../ui";
 import { usePaywall } from "../paywall";
 import { EDITOR_SECTION_LIST, sectionStatus, type SectionKey } from "./editor/CvEditor";
@@ -12,13 +12,17 @@ import type { CvContent } from "@ethio/shared";
 /**
  * GoMoxie's CV score (resume: create-flow/CvScorePanel.tsx), for a phone:
  * a ring that opens a sheet with what's missing (everyone), the job match,
- * and on paid plans the full breakdown with AI polish and AI check.
+ * and on paid plans the full breakdown and AI check. Every tip says what to do
+ * and goes to the place to do it; "Ask AI to fix" hands the tip to Ask AI
+ * (which rewrites the whole CV as asked), instead of GoMoxie's narrow polish.
  */
 
 const TARGET_SCORE = 75;
 const LOCKED_PREVIEW = 3;
 const fmtGain = (n: number) => (n >= 1 ? `+${Math.round(n)}` : "+<1");
-const polishKey = (t: PolishTarget) => (t.kind === "bullets" && t.index !== undefined ? `bullets:${t.index}` : t.kind);
+/** A tip as a request to Ask AI. */
+const askFor = (checks: ScoreCheck[]) =>
+  checks.length === 1 ? `Fix this: ${checks[0]!.message}` : `Fix these:\n${checks.map((c) => `- ${c.message}`).join("\n")}`;
 
 export function ScoreRing({ score, size }: { score: number; size: number }) {
   const stroke = size > 40 ? 5 : 3.5;
@@ -106,8 +110,10 @@ export interface ScoreSheetProps {
   isTailored: boolean;
   onClose: () => void;
   onGoTo: (target: { section: string; index?: number; field?: string }) => void;
-  onPolish: (targets: PolishTarget[] | "all", key: string) => void;
-  polishingKey: string | null;
+  /** Opens Ask AI with this request in the box. */
+  onAskAi: (prefill: string) => void;
+  /** Opens "Do you have any of these?" for the job's gaps. */
+  onHaveGaps: () => void;
   onReview: () => void;
   reviewing: boolean;
   tips: CvReviewTip[] | null;
@@ -116,7 +122,7 @@ export interface ScoreSheetProps {
 const leftText = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export function ScoreSheet(props: ScoreSheetProps) {
-  const { score, canPolish, polishingKey } = props;
+  const { score, canPolish } = props;
   const paywall = usePaywall();
   const tone = scoreTone(score.total);
   const failing = score.checks.filter((c) => c.status !== "pass");
@@ -125,8 +131,6 @@ export function ScoreSheet(props: ScoreSheetProps) {
   const improve = failing.filter((c) => c.kind === "improve").sort(byGain);
   const missingGain = missing.reduce((s, c) => s + overallGain(score, c), 0);
   const improveGain = improve.reduce((s, c) => s + overallGain(score, c), 0);
-  const aiFixable = improve.filter((c) => c.fix === "ai" && c.polish);
-  const busy = polishingKey !== null;
   const hasJob = score.job !== undefined;
 
   const goTo = (c: { section: string; index?: number; field?: string }) => {
@@ -134,22 +138,21 @@ export function ScoreSheet(props: ScoreSheetProps) {
     props.onClose();
   };
 
-  const polishButton = (targets: PolishTarget[] | "all", key: string, label: string) => {
-    const spinning = polishingKey === key;
-    return (
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => props.onPolish(targets, key)}
-        className="inline-flex items-center gap-1 rounded-md border border-accent-border px-2 py-1 text-xs font-semibold text-accent-strong transition-colors hover:bg-accent-soft disabled:opacity-50"
-      >
-        {spinning ? <Loader2 className="size-3.5 animate-spin" /> : <Wand className="size-3.5" />}
-        {spinning ? "Polishing…" : label}
-      </button>
-    );
-  };
+  const askButton = (checks: ScoreCheck[], label: string) => (
+    <button
+      type="button"
+      onClick={() => {
+        props.onClose();
+        props.onAskAi(askFor(checks));
+      }}
+      className="inline-flex items-center gap-1 rounded-md border border-accent-border px-2 py-1 text-xs font-semibold text-accent-strong transition-colors hover:bg-accent-soft"
+    >
+      <Wand2 className="size-3.5" />
+      {label}
+    </button>
+  );
 
-  const checkItem = (check: ScoreCheck, withPolish: boolean) => (
+  const checkItem = (check: ScoreCheck, withAi: boolean) => (
     <li key={check.id} className="rounded-lg border border-neutral-200 p-2.5">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-sm font-semibold">{check.label}</span>
@@ -162,9 +165,9 @@ export function ScoreSheet(props: ScoreSheetProps) {
           onClick={() => goTo({ section: check.section, index: check.index, field: check.field })}
           className="inline-flex items-center gap-1 rounded-md border border-neutral-200 px-2 py-1 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50"
         >
-          Go to <ArrowRight className="size-3" />
+          Do it myself <ArrowRight className="size-3" />
         </button>
-        {withPolish && check.fix === "ai" && check.polish && polishButton([check.polish], polishKey(check.polish), "Polish")}
+        {withAi && askButton([check], "Ask AI to fix")}
       </div>
     </li>
   );
@@ -316,7 +319,17 @@ export function ScoreSheet(props: ScoreSheetProps) {
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-1.5 text-[11px] text-hint">Only add these if you really have them.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      props.onClose();
+                      props.onHaveGaps();
+                    }}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-separator px-2 py-1 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                  >
+                    <Plus className="size-3.5" />
+                    I have some of these
+                  </button>
                 </div>
               )}
               {!score.jobMatch && props.gaps.length === 0 && <p className="text-xs text-hint">Your CV covers what this job asks for.</p>}
@@ -335,9 +348,9 @@ export function ScoreSheet(props: ScoreSheetProps) {
             <div className="space-y-2 px-5 py-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold">{improve.length ? "Improve what's there" : "Nothing to improve"}</span>
-                {aiFixable.length > 0 && polishButton("all", "all", "Polish all")}
+                {improve.length > 1 && askButton(improve, "Ask AI to fix all")}
               </div>
-              {props.aiLeft && aiFixable.length > 0 && <p className="text-[11px] text-hint">{leftText(props.aiLeft.polish, "AI polish", "AI polishes")} left on this CV</p>}
+              {props.aiLeft && improve.length > 0 && <p className="text-[11px] text-hint">{leftText(props.aiLeft.polish, "AI change", "AI changes")} left on this CV</p>}
               {improve.length === 0 && <p className="text-xs text-hint">Every check passes. Nice work.</p>}
               <ul className="space-y-1.5">{improve.map((check) => checkItem(check, true))}</ul>
             </div>
@@ -364,7 +377,19 @@ export function ScoreSheet(props: ScoreSheetProps) {
                   {props.tips.map((tip, i) => (
                     <li key={i} className="flex gap-2 text-xs leading-relaxed text-neutral-700">
                       <span className="mt-1.5 size-1 shrink-0 rounded-full bg-neutral-400" />
-                      <span>{tip.text}</span>
+                      <span className="flex-1">
+                        {tip.text}{" "}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            props.onClose();
+                            props.onAskAi(`Do this: ${tip.text}`);
+                          }}
+                          className="whitespace-nowrap font-semibold text-accent-strong"
+                        >
+                          Ask AI
+                        </button>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -387,7 +412,7 @@ export function ScoreSheet(props: ScoreSheetProps) {
                       <span className="text-sm font-bold">{improve.length > LOCKED_PREVIEW ? `Unlock all ${improve.length} ways to improve` : `Unlock ${improve.length === 1 ? "this fix" : "these fixes"}`}</span>
                       <span className="shrink-0 text-sm font-bold tabular-nums text-emerald-700">{fmtGain(improveGain)} pts</span>
                     </span>
-                    <span className="mt-0.5 block text-[13px] leading-relaxed text-neutral-600">See the full breakdown, get an AI check, and let AI polish your CV in one tap.</span>
+                    <span className="mt-0.5 block text-[13px] leading-relaxed text-neutral-600">See the full breakdown, get an AI check, and let AI make any change you ask for.</span>
                   </span>
                 </span>
                 <span className="mt-3 flex items-center justify-between gap-2">

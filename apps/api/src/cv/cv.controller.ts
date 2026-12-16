@@ -16,7 +16,7 @@ const generateSchema = z
     email: z.string().trim().max(200).optional(),
     phone: z.string().trim().max(40).optional(),
     location: z.string().trim().max(80).optional(),
-    focus: z.string().trim().max(500).optional(),
+    focus: z.string().trim().max(1_500).optional(),
     jobId: z.uuid().optional(),
     baseCvId: z.uuid().optional(),
     forJobId: z.uuid().optional(),
@@ -45,6 +45,13 @@ const polishTargetSchema = z.discriminatedUnion("kind", [
 ]);
 const polishSchema = z.object({ content: contentSchema.optional(), targets: z.union([z.literal("all"), z.array(polishTargetSchema).min(1).max(20)]) }).strict();
 const reviewSchema = z.object({ content: contentSchema.optional() }).strict();
+const aiEditSchema = z.object({ content: contentSchema.optional(), request: z.string().trim().min(3).max(1_500) }).strict();
+const addGapsSchema = z
+  .object({
+    content: contentSchema.optional(),
+    items: z.array(z.object({ gap: z.string().trim().min(1).max(300), detail: z.string().trim().max(200).optional() }).strict()).min(1).max(15),
+  })
+  .strict();
 
 @Controller("cv")
 @UseGuards(AuthGuard)
@@ -114,6 +121,30 @@ export class CvController {
     @Body(new ZodValidationPipe(polishSchema)) body: z.infer<typeof polishSchema>,
   ): Promise<CvPolishResponse> {
     return this.cvs.polish(user, id, { content: body.content as CvContent | undefined, targets: body.targets });
+  }
+
+  /** Ask AI (paid plans, pack-paid CVs): does what they ask to the CV; the editor applies it. */
+  @Post(":id/ai-edit")
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 6 } })
+  aiEdit(
+    @CurrentUser() user: User,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(aiEditSchema)) body: z.infer<typeof aiEditSchema>,
+  ): Promise<{ content: CvContent }> {
+    return this.cvs.aiEdit(user, id, { content: body.content as CvContent | undefined, request: body.request });
+  }
+
+  /** After tailoring: adds the job's gaps they say they have (never metered). */
+  @Post(":id/add-gaps")
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 6 } })
+  addGaps(
+    @CurrentUser() user: User,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(addGapsSchema)) body: z.infer<typeof addGapsSchema>,
+  ): Promise<CvDetailDto> {
+    return this.cvs.addGaps(user, id, { content: body.content as CvContent | undefined, items: body.items });
   }
 
   /** AI check (paid plans): recruiter-style tips. */

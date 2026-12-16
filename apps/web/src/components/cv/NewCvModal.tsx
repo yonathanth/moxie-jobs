@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowRight, Check, CheckCircle2, ChevronRight, Compass, FileText, PenLine, Target, Upload, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Check, CheckCircle2, ChevronRight, Compass, FileText, PenLine, Target, Upload, Wand2, X, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { CvGenerateRequest, CvQuotaDto, CvSummaryDto } from "@ethio/shared";
-import { ContactForm, Field } from "./ContactForm";
+import { ContactForm } from "./ContactForm";
 import { MIN_SOURCE_CHARS, MinLengthHint, PackPay, PackPrompt, Working, useWorkingHold, type PackPurchase } from "./flow";
 import { useGenerateCv, useImportCv } from "./hooks";
 import { useBackButton, usePayment } from "../miniapp/hooks";
@@ -21,15 +21,26 @@ import { haptic } from "@/lib/telegram";
  * then straight to the new CV.
  *
  *   Create:  [your details] → tell us about yourself → tailor to a job? → Moxie writes it
- *   Improve: [your details] → upload a file, or pick one of my CVs → tailor to a job? → Moxie improves it
+ *   Improve: [your details] → upload a file, or pick one of my CVs → what should we improve? → tailor to a job? → Moxie improves it
  *
  * "Your details" only shows the first time (they're printed on every CV).
+ * "What should we improve?" (Improve only): anything in their own words, or Skip. The AI does
+ * whatever they ask, even changing their email or adding a link (sent as `focus`, the engine's requests).
  * "Tailor to a job?" (as on gomoxie.app): Skip, or paste a job post. Tailoring
  * happens in the same AI call, so it's still one new CV (no tailoring credit).
  */
 
-type Step = "details" | "write" | "source" | "paste" | "pick" | "job-ask" | "job-paste" | "mismatch" | "paying";
+type Step = "details" | "write" | "source" | "paste" | "pick" | "focus" | "job-ask" | "job-paste" | "mismatch" | "paying";
 type Mismatch = { reason: string; missing: string[] };
+
+/** Taps that fill "What should we improve?" (they can keep typing after). */
+const FOCUS_IDEAS = [
+  "Make it stronger and more professional",
+  "Fix my English and grammar",
+  "Add more detail to what I did in each job",
+  "Aim it at a more senior role",
+  "Change my email to ",
+];
 
 const PROMPT = `For example:
 • Your current or last job: title, company, years, what you did and achieved
@@ -72,6 +83,9 @@ export function NewCvModal({
   const [payment, setPayment] = useState<PackPurchase | null>(null);
   /** The CV request, waiting on "Tailor to a job?", and the step before it. */
   const [pending, setPending] = useState<{ req: CvGenerateRequest; back: Step } | null>(null);
+  /** Improve: the CV request waiting on "What should we improve?", and the step before it. */
+  const [improving, setImproving] = useState<{ req: CvGenerateRequest; back: Step } | null>(null);
+  const focusBox = useRef<HTMLTextAreaElement>(null);
   const [jobText, setJobText] = useState("");
   const [mismatch, setMismatch] = useState<Mismatch | null>(null);
   const [tailoring, setTailoring] = useState(false);
@@ -86,7 +100,7 @@ export function NewCvModal({
       const res = await generate.mutateAsync(req);
       if (res.status !== "mismatch") {
         haptic.success();
-        const id = res.cv.id;
+        const id = res.cv.id + (res.cv.gaps.length ? "?gaps=1" : "");
         await hold.finish(() => router.push(`/app/cvs/${id}`));
       } else {
         // The job is in another field: nothing was made or charged.
@@ -116,6 +130,20 @@ export function NewCvModal({
     void run(withJob && job ? { ...pending.req, jobText: job } : pending.req);
   };
 
+  /** Improve: ask what to improve first, then "Tailor to a job?". */
+  const askFocus = (req: CvGenerateRequest, back: Step) => {
+    setImproving({ req, back });
+    setStep("focus");
+  };
+
+  /** Leaves "What should we improve?" with what they wrote (or nothing, on Skip). */
+  const afterFocus = (withFocus: boolean) => {
+    if (!improving) return;
+    const f = focus.trim();
+    haptic.select();
+    askJob({ ...improving.req, focus: withFocus && f ? f : undefined }, "focus");
+  };
+
   /** A new CV from their words (create) or their CV's text (improve). Tailor: straight on to the job post. */
   const submit = (sourceText: string, back: Step, as: "create" | "improve" = flow === "improve" ? "improve" : "create") => {
     const c = me.cvContact;
@@ -127,9 +155,8 @@ export function NewCvModal({
       email: c.email ?? undefined,
       phone: c.phone ?? undefined,
       location: c.location ?? undefined,
-      focus: focus.trim() || undefined,
     };
-    if (!isTailor) return askJob(req, back);
+    if (!isTailor) return as === "improve" ? askFocus(req, back) : askJob(req, back);
     setPending({ req, back });
     setStep("job-paste");
   };
@@ -150,7 +177,7 @@ export function NewCvModal({
     }
     const c = me.cvContact;
     if (!c) return;
-    askJob({ flow: "improve", baseCvId, name: c.name, email: c.email ?? undefined, focus: focus.trim() || undefined }, "pick");
+    askFocus({ flow: "improve", baseCvId, name: c.name, email: c.email ?? undefined }, "pick");
   };
 
   const pick = (file: File | undefined) => {
@@ -335,11 +362,6 @@ export function NewCvModal({
                 Make a new CV for this job instead
               </button>
             )}
-            {!isTailor && (
-              <div className="mt-3">
-                <Field label="Anything to focus on? (optional)" value={focus} onChange={setFocus} placeholder="e.g. aim for a senior role, highlight leadership" />
-              </div>
-            )}
             <Footer error={error} quota={quota} flow={flow}>
               {isTailor ? (
                 <>
@@ -375,9 +397,6 @@ export function NewCvModal({
               className="w-full resize-none rounded-2xl border border-separator bg-surface p-3.5 text-[15px] leading-relaxed outline-none placeholder:text-hint-light focus:border-ink"
             />
             <MinLengthHint length={text.trim().length} what={"paste your whole CV"} />
-            <div className="mt-3">
-              <Field label="Anything to focus on? (optional)" value={focus} onChange={setFocus} placeholder="e.g. aim for a senior role, highlight leadership" />
-            </div>
             <Footer error={error} quota={quota} flow={flow}>
               <div className="flex gap-2">
                 <Button variant="secondary" className="w-1/3" onClick={() => setStep("source")}>
@@ -389,6 +408,60 @@ export function NewCvModal({
                 </Button>
               </div>
             </Footer>
+          </>
+        )}
+
+        {step === "focus" && improving && (
+          <>
+            <div className="flex justify-center">
+              <IconTile tone="accent">
+                <Wand2 className="size-5" />
+              </IconTile>
+            </div>
+            <div className="mt-3">
+              <StepTitle
+                title="What should we improve?"
+                body="Tell us anything, in your own words: the job you want next, what to highlight, what to fix or change. The AI does it all."
+              />
+            </div>
+            <textarea
+              ref={focusBox}
+              value={focus}
+              onChange={(e) => setFocus(e.target.value)}
+              rows={5}
+              maxLength={1500}
+              placeholder={"For example:\nI want a bank teller job, show my customer service\nMy English is weak, make it sound professional\nUse my new email abebe@gmail.com"}
+              className="w-full resize-none rounded-2xl border border-separator bg-surface p-3.5 text-[15px] leading-relaxed outline-none placeholder:text-hint-light focus:border-ink"
+            />
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {FOCUS_IDEAS.map((idea) => (
+                <button
+                  key={idea}
+                  type="button"
+                  onClick={() => {
+                    haptic.select();
+                    setFocus((f) => (f.trim() ? `${f.trimEnd()}\n${idea}` : idea));
+                    focusBox.current?.focus();
+                  }}
+                  className="rounded-full border border-separator bg-surface px-3 py-1.5 text-left text-[13px] font-medium text-neutral-700 active:bg-neutral-50"
+                >
+                  {idea.trim()}
+                </button>
+              ))}
+            </div>
+            <ModalActions>
+              {error && <ErrorText>{error}</ErrorText>}
+              <Button variant="accent" disabled={focus.trim().length < 3 || busy} onClick={() => afterFocus(true)}>
+                Continue
+                <ArrowRight className="size-4" />
+              </Button>
+              <Button variant="secondary" disabled={busy} onClick={() => afterFocus(false)}>
+                Skip, just make it better
+              </Button>
+              <button type="button" disabled={busy} onClick={() => setStep(improving.back)} className="py-1 text-center text-[13px] font-semibold text-hint">
+                Back
+              </button>
+            </ModalActions>
           </>
         )}
 

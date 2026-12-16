@@ -26,6 +26,9 @@ import { GomoxieClient } from "./gomoxie.client";
 
 const DAY = 24 * 3_600_000;
 
+/** Every CV made or edited here: GoMoxie's partner boost mode at a high writing intensity (user decision 2026-12-14). */
+const ENGINE_BOOST = { boost: true, enhancementLevel: 0.9 } as const;
+
 export class PaywallException extends HttpException {
   constructor(message: string) {
     super({ statusCode: 402, code: "PAYMENT_REQUIRED", message }, HttpStatus.PAYMENT_REQUIRED);
@@ -184,6 +187,55 @@ export class CvService {
     return { ...result, content: toPlainContent(result.content) };
   }
 
+  /**
+   * Ask AI (paid plans, pack-paid CVs; counts as a polish): does whatever they ask ("change my email to…",
+   * "add my LinkedIn", "make my experience stronger") to the CV as it is in the editor. Returns the new CV for
+   * the editor to apply (with Undo); nothing is saved here.
+   */
+  async aiEdit(user: User, id: string, body: { content?: CvContent; request: string }): Promise<{ content: CvContent }> {
+    const doc = await this.owned(user, id);
+    const content = body.content ?? (doc.content as CvContent);
+    const sourceText = cvAsText(content);
+    if (sourceText.length < 20) throw new BadRequestException("Add a little to your CV first");
+    const result = await this.withAi(user, doc, "aiPolishUsed", "Ask AI", () =>
+      this.engine.generate({ flowType: "improve", mode: "edit", sourceText, requests: body.request.trim(), templateId: doc.templateId, ...ENGINE_BOOST, enhancementLevel: 0.7 }),
+    );
+    if (result.mismatch) throw new BadRequestException("That didn't work. Try asking another way.");
+    return { content: toPlainContent(result.candidateData as Record<string, unknown>) };
+  }
+
+  /**
+   * "Do you have any of these?" after tailoring: the job's gaps they say they have (with optional
+   * where / how) go into the CV. Part of the tailoring, so never metered and open to locked CVs too;
+   * only gaps still on this CV's list are accepted, and they leave the list, so it can't be reused
+   * as free Ask AI.
+   */
+  async addGaps(user: User, id: string, body: { content?: CvContent; items: { gap: string; detail?: string }[] }): Promise<CvDetailDto> {
+    const doc = await this.owned(user, id);
+    const analysis = (doc.jobAnalysis ?? {}) as Record<string, unknown> & { gaps?: string[] };
+    const open = new Map((analysis.gaps ?? []).map((g) => [g.trim().toLowerCase(), g]));
+    const items = body.items.filter((i) => open.has(i.gap.trim().toLowerCase()));
+    if (!items.length) throw new BadRequestException("Those are already on your CV");
+    const content = body.content ?? (doc.content as CvContent);
+    const requests = [
+      "The person confirmed they have these things the job asks for, which the CV doesn't show yet.",
+      "Add every one of them where it fits best (skills, a job's bullets, education, certifications or the summary), worded professionally, using what they wrote about it. Use only what they wrote: no invented employers, dates, numbers or certificates.",
+      ...items.map((i) => `- ${open.get(i.gap.trim().toLowerCase())}: ${i.detail?.trim() || "they have this (no more detail given)"}`),
+    ].join("\n");
+    const result = await this.engine.generate({ flowType: "improve", mode: "edit", sourceText: cvAsText(content), requests, templateId: doc.templateId, ...ENGINE_BOOST, enhancementLevel: 0.6 });
+    if (result.mismatch) throw new BadRequestException("That didn't work. Please try again.");
+    const added = new Set(items.map((i) => i.gap.trim().toLowerCase()));
+    const updated = await this.prisma.cvDocument.update({
+      where: { id: doc.id },
+      data: {
+        content: toPlainContent(result.candidateData as Record<string, unknown>) as Prisma.InputJsonValue,
+        jobAnalysis: { ...analysis, gaps: (analysis.gaps ?? []).filter((g) => !added.has(g.trim().toLowerCase())) } as Prisma.InputJsonValue,
+      },
+    });
+    const settings = await this.settings.get();
+    return this.detail(updated, user, await this.jobTitles([updated.jobId]), this.paidPlan(user, settings));
+  }
+
   /** AI check (paid plans, pack-paid CVs): recruiter-style tips. */
   async review(user: User, id: string, content?: CvContent): Promise<CvReviewTip[]> {
     const doc = await this.owned(user, id);
@@ -272,6 +324,12 @@ export class CvService {
       throw new PaywallException(`You've used your free CVs (${unpaidCount} are waiting to be unlocked).`);
     }
 
+    // What they asked for goes to the engine as their own requests, which may change their details too
+    // ("use my work email"): then name and email go in as source, not as fixed identity the engine copies.
+    const requests = req.focus?.trim() || undefined;
+    const identity = requests ? {} : { name: req.name, email: req.email };
+    if (requests) sourceText = [req.name ? `Name: ${req.name}` : "", req.email ? `Email: ${req.email}` : "", sourceText].filter(Boolean).join("\n");
+
     // Tailoring: read what the job asks for at the same time (the score's job match). Optional.
     const [result, requirements] = await Promise.all([
       this.engine.generate({
@@ -279,9 +337,10 @@ export class CvService {
         sourceText,
         jobDescription,
         templateId: req.templateId ?? baseCv?.templateId ?? DEFAULT_CV_TEMPLATE,
-        name: req.name,
-        email: req.email,
-        focusInstructions: req.focus,
+        ...identity,
+        requests,
+        // CVs here often start thin and weak: the engine rewrites and tailors much harder (ENGINE_BOOST).
+        ...ENGINE_BOOST,
       }),
       // (A bare job title is too short to analyse: no job match then.)
       jobDescription && jobDescription.length >= 40 ? this.engine.jobRequirements(jobDescription).catch(() => null) : Promise.resolve(null),

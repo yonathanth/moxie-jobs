@@ -80,7 +80,7 @@ export function TailorCvModal({
       }
       if (!thenTailor) {
         haptic.success();
-        const id = res.cv.id;
+        const id = res.cv.id + (res.cv.gaps.length ? "?gaps=1" : "");
         return await hold.finish(() => router.push(`/app/cvs/${id}`));
       }
       setPhase("tailor");
@@ -92,7 +92,7 @@ export function TailorCvModal({
         return setStep("mismatch");
       }
       haptic.success();
-      const id = tailored.cv.id;
+      const id = tailored.cv.id + (tailored.cv.gaps.length ? "?gaps=1" : "");
       await hold.finish(() => router.push(`/app/cvs/${id}`));
     } catch (err) {
       hold.stop();

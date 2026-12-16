@@ -111,7 +111,7 @@ export function jobDescriptionFor(job: { title: string; company: string | null; 
 }
 
 /** GoMoxie template new CVs start with (improving or tailoring a saved CV keeps its design). */
-export const DEFAULT_CV_TEMPLATE = "spark";
+export const DEFAULT_CV_TEMPLATE = "classic";
 
 /**
  * The title for a CV tailored to a job post they pasted: what the engine read as the job's title,

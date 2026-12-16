@@ -1,13 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Lock, Target } from "lucide-react";
+import { Lock, Target, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { CvSummaryDto } from "@ethio/shared";
 import { postedAgo } from "../jobs/JobCard";
 import { useSession } from "../miniapp/session";
 import { cx } from "../ui";
+import { DeleteCvDialog } from "./DeleteCvDialog";
 import { useCvTemplates } from "./hooks";
 import { api } from "@/lib/api";
 
@@ -29,6 +30,7 @@ export function CvCard({ cv }: { cv: CvSummaryDto }) {
   const [visible, setVisible] = useState(false);
   const [scale, setScale] = useState(0.2);
   const [loaded, setLoaded] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     const el = box.current;
@@ -55,6 +57,7 @@ export function CvCard({ cv }: { cv: CvSummaryDto }) {
   const subtitle = cv.kind === "tailored" ? `Tailored${cv.jobTitle ? ` for ${cv.jobTitle}` : ""}` : cv.flow === "improve" ? "Improved CV" : "Base CV";
 
   return (
+    <div className="relative">
     <Link href={`/app/cvs/${cv.id}`} className="group block">
       <div
         ref={box}
@@ -98,6 +101,17 @@ export function CvCard({ cv }: { cv: CvSummaryDto }) {
         </div>
       </div>
     </Link>
+      {/* Outside the link, so tapping it never opens the CV. */}
+      <button
+        type="button"
+        aria-label={`Delete ${cv.title}`}
+        onClick={() => setDeleting(true)}
+        className="absolute left-2 top-2 grid size-8 place-items-center rounded-full border border-separator bg-white/90 text-hint shadow-sm backdrop-blur active:bg-neutral-100"
+      >
+        <Trash2 className="size-4" />
+      </button>
+      {deleting && <DeleteCvDialog id={cv.id} title={cv.title} onClose={() => setDeleting(false)} />}
+    </div>
   );
 }
 

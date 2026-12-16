@@ -17,6 +17,14 @@ export interface EngineGenerateInput {
   name?: string;
   email?: string;
   focusInstructions?: string;
+  /** 0–1 writing intensity (GoMoxie's default 0.5). */
+  enhancementLevel?: number;
+  /** What the person asked for in their own words: authoritative (may change contact details, add links). */
+  requests?: string;
+  /** GoMoxie's partner boost mode: much stronger rewriting and tailoring for thin CVs (only Gursha sends it). */
+  boost?: boolean;
+  /** "edit": sourceText is their current CV; apply `requests` and keep the rest. */
+  mode?: "generate" | "edit";
 }
 
 export type EngineGenerateResult =

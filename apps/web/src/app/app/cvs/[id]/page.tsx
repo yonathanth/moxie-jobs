@@ -1,21 +1,26 @@
 "use client";
 
-import { Briefcase, Check, CheckCircle2, Clock, Download, Save, Eye, Lock, MessageCircle, Palette, PencilLine, Target, Trash2, Undo2, XCircle } from "lucide-react";
+import { Briefcase, Check, CheckCircle2, ChevronRight, Clock, Download, Save, Eye, Lock, MessageCircle, Palette, PencilLine, Target, Trash2, Undo2, Wand2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CvContent, CvDetailDto, CvReviewTip } from "@ethio/shared";
 import { CvEditor, type EditorTarget } from "@/components/cv/editor/CvEditor";
 import { CvPreview } from "@/components/cv/CvPreview";
+import { DeleteCvDialog } from "@/components/cv/DeleteCvDialog";
 import { CvLimitOptions, PackPay, type PackPurchase } from "@/components/cv/flow";
-import { useCv, useCvPreview, useCvTemplates, useDeleteCv, usePolishCv, useReviewCv, useSendCv, useUnlockCv, useUpdateCv } from "@/components/cv/hooks";
+import { AskAiSheet } from "@/components/cv/AskAiSheet";
+import { GapsSheet, type HaveGap } from "@/components/cv/GapsSheet";
+import { useAddGaps, useAiEditCv, useCv, useCvPreview, useCvTemplates, useReviewCv, useSendCv, useUnlockCv, useUpdateCv } from "@/components/cv/hooks";
+import { MoxieLoader } from "@/components/moxie";
+import { usePaywall } from "@/components/paywall";
 import { ScoreChip, ScoreSheet } from "@/components/cv/ScorePanel";
 import { useBackButton } from "@/components/miniapp/hooks";
 import { useSession } from "@/components/miniapp/session";
 import { CvPageSkeleton, PaperSkeleton, TemplatesSkeleton } from "@/components/skeletons";
 import { Badge, Button, CenteredMessage, cx, Dialog, ErrorText, IconTile, Sheet, Skeleton, Spinner, StickyFooter } from "@/components/ui";
 import { BOT_URL } from "@/lib/config";
-import { scoreContent, type PolishTarget } from "@/lib/cv-score";
+import { scoreContent } from "@/lib/cv-score";
 import { haptic, openExternal } from "@/lib/telegram";
 
 export default function CvPage() {
@@ -49,16 +54,20 @@ function CvWorkspace({ initial }: { initial: CvDetailDto }) {
   const cv = useCv(initial.id);
   const doc = cv.data ?? initial;
   const update = useUpdateCv(doc.id);
-  const polish = usePolishCv(doc.id);
+  const aiEdit = useAiEditCv(doc.id);
+  const addGaps = useAddGaps(doc.id);
   const review = useReviewCv(doc.id);
+  const paywall = usePaywall();
+  const { me } = useSession();
 
   const [tab, setTab] = useState<"preview" | "edit">("preview");
-  const [sheet, setSheet] = useState<"score" | "design" | null>(null);
+  const [sheet, setSheet] = useState<"score" | "design" | "ask" | "gaps" | null>(null);
+  /** What the Ask AI box starts with (a tip from the score sheet, or empty). */
+  const [askText, setAskText] = useState("");
   const [payment, setPayment] = useState<PackPurchase | null>(null);
   const [draft, setDraft] = useState<CvContent>(() => structuredClone(initial.content));
   const [pendingSave, setPendingSave] = useState(false);
   const [target, setTarget] = useState<EditorTarget | null>(null);
-  const [polishingKey, setPolishingKey] = useState<string | null>(null);
   const [tips, setTips] = useState<CvReviewTip[] | null>(null);
   const [undo, setUndo] = useState<{ content: CvContent; from: number; to: number } | null>(null);
 
@@ -100,20 +109,57 @@ function CvWorkspace({ initial }: { initial: CvDetailDto }) {
     setTarget({ ...t, nonce: Date.now() });
   };
 
-  const runPolish = (targets: PolishTarget[] | "all", key: string) => {
-    setPolishingKey(key);
+  /** Ask AI, starting from `prefill`. Free plan without a paid CV: the paywall. */
+  const askAi = (prefill = "") => {
+    if (!doc.canPolish) return paywall.gate("cv_ai");
+    aiEdit.reset();
+    setAskText(prefill);
+    setSheet("ask");
+  };
+  const runAiEdit = (request: string) => {
     const before = draft;
-    polish.mutate(
-      { content: draft, targets },
+    const from = score.total;
+    setAskText(request);
+    setSheet(null);
+    aiEdit.mutate(
+      { content: draft, request },
       {
         onSuccess: (r) => {
           haptic.success();
           edit(r.content);
-          setUndo({ content: before, from: r.score, to: r.projectedScore });
-          setSheet(null);
+          setUndo({ content: before, from, to: scoreContent(r.content, doc.jobRequirements).total });
         },
-        onError: () => haptic.error(),
-        onSettled: () => setPolishingKey(null),
+        onError: () => {
+          haptic.error();
+          setSheet("ask");
+        },
+      },
+    );
+  };
+
+  // Just tailored (`?gaps=1` from the CV flows): "Do you have any of these?" when the job asks for things the CV doesn't show.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("gaps")) return;
+    router.replace(`/app/cvs/${doc.id}`);
+    if (doc.gaps.length) setSheet("gaps");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const runAddGaps = (items: HaveGap[]) => {
+    const before = draft;
+    const from = score.total;
+    setSheet(null);
+    addGaps.mutate(
+      { content: draft, items },
+      {
+        onSuccess: (r) => {
+          haptic.success();
+          edit(r.content);
+          setUndo({ content: before, from, to: scoreContent(r.content, doc.jobRequirements).total });
+        },
+        onError: () => {
+          haptic.error();
+          setSheet("gaps");
+        },
       },
     );
   };
@@ -177,7 +223,12 @@ function CvWorkspace({ initial }: { initial: CvDetailDto }) {
         <div className="mt-2 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px]">
           <Check className="size-4 shrink-0 text-emerald-700" />
           <span className="flex-1 text-emerald-900">
-            Polished. Score {undo.from} → <strong>{undo.to}</strong>
+            Changes made.{" "}
+            {undo.to !== undo.from && (
+              <>
+                Score {undo.from} → <strong>{undo.to}</strong>
+              </>
+            )}
           </span>
           <button
             type="button"
@@ -192,7 +243,26 @@ function CvWorkspace({ initial }: { initial: CvDetailDto }) {
           </button>
         </div>
       )}
-      {(polish.error ?? review.error) && !sheet && <p className="mt-2 text-center text-sm text-danger">{(polish.error ?? review.error)?.message}</p>}
+      {review.error && !sheet && <p className="mt-2 text-center text-sm text-danger">{review.error.message}</p>}
+
+      {/* Ask AI: any change, in their own words. */}
+      <button
+        type="button"
+        onClick={() => {
+          haptic.select();
+          askAi();
+        }}
+        className="mt-3 flex w-full items-center gap-3 rounded-2xl border border-accent-border bg-accent-soft/50 px-3.5 py-3 text-left transition-colors active:bg-accent-soft"
+      >
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-white">
+          <Wand2 className="size-[18px]" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold">Ask AI to change anything</span>
+          <span className="block truncate text-[13px] text-hint">Your details, a job, the wording. Just say it.</span>
+        </span>
+        {doc.canPolish ? <ChevronRight className="size-5 shrink-0 text-hint-light" /> : <Lock className="size-4 shrink-0 text-accent-strong" />}
+      </button>
 
       {tab === "preview" ? (
         <div className="mt-2">
@@ -216,9 +286,9 @@ function CvWorkspace({ initial }: { initial: CvDetailDto }) {
           {/* The Saved chip in the bar shows save state; only a failure needs its reason spelled out. */}
           {update.isError && <p className="mb-2 px-1 text-[12px] text-danger">Not saved: {update.error.message}</p>}
           <CvEditor content={draft} onChange={edit} target={target} />
-          <DeleteButton id={doc.id} />
         </div>
       )}
+      <DeleteButton id={doc.id} title={doc.title} />
 
       <Actions cv={doc} onCheckout={setPayment} flushing={saving} />
 
@@ -232,14 +302,35 @@ function CvWorkspace({ initial }: { initial: CvDetailDto }) {
           isTailored={doc.kind === "tailored"}
           onClose={() => setSheet(null)}
           onGoTo={goTo}
-          onPolish={runPolish}
-          polishingKey={polishingKey}
+          onAskAi={askAi}
+          onHaveGaps={() => {
+            addGaps.reset();
+            setSheet("gaps");
+          }}
           onReview={() => review.mutate(draft, { onSuccess: (t) => setTips(t.tips), onError: () => haptic.error() })}
           reviewing={review.isPending}
           tips={tips}
         />
       )}
       {sheet === "design" && <DesignSheet cv={doc} onClose={() => setSheet(null)} />}
+      {sheet === "ask" && (
+        <AskAiSheet
+          initial={askText}
+          left={doc.aiLeft?.polish ?? null}
+          error={aiEdit.error?.message ?? null}
+          onClose={() => setSheet(null)}
+          onSubmit={runAiEdit}
+        />
+      )}
+      {sheet === "gaps" && doc.gaps.length > 0 && (
+        <GapsSheet gaps={doc.gaps} error={addGaps.error?.message ?? null} onClose={() => setSheet(null)} onAdd={runAddGaps} />
+      )}
+      {addGaps.isPending && (
+        <MoxieLoader animation="polish" crowned={me.plan !== "free"} messages={["Adding what you have…", "Fitting it into your CV…", "Checking it all reads well…"]} />
+      )}
+      {aiEdit.isPending && (
+        <MoxieLoader animation="polish" crowned={me.plan !== "free"} messages={["Making your changes…", "Rewriting it the way you asked…", "Checking it all reads well…"]} />
+      )}
     </main>
   );
 }
@@ -418,28 +509,16 @@ function UnlockWaiting({ cv, payment, onDone }: { cv: CvDetailDto; payment: Pack
   );
 }
 
-function DeleteButton({ id }: { id: string }) {
+function DeleteButton({ id, title }: { id: string; title: string }) {
   const router = useRouter();
-  const del = useDeleteCv();
   const [confirm, setConfirm] = useState(false);
   return (
     <div className="mt-6 flex justify-center">
-      {confirm ? (
-        <div className="flex items-center gap-3 text-sm">
-          <span className="text-hint">Delete this CV?</span>
-          <button type="button" className="font-semibold text-danger" disabled={del.isPending} onClick={() => del.mutate(id, { onSuccess: () => router.replace("/app/cvs") })}>
-            {del.isPending ? "Deleting…" : "Delete"}
-          </button>
-          <button type="button" className="font-semibold text-hint" onClick={() => setConfirm(false)}>
-            Keep
-          </button>
-        </div>
-      ) : (
-        <button type="button" onClick={() => setConfirm(true)} className="inline-flex items-center gap-1.5 text-sm font-medium text-hint">
-          <Trash2 className="size-4" />
-          Delete CV
-        </button>
-      )}
+      <button type="button" onClick={() => setConfirm(true)} className="inline-flex items-center gap-1.5 text-sm font-medium text-hint">
+        <Trash2 className="size-4" />
+        Delete CV
+      </button>
+      {confirm && <DeleteCvDialog id={id} title={title} onClose={() => setConfirm(false)} onDeleted={() => router.replace("/app/cvs")} />}
     </div>
   );
 }

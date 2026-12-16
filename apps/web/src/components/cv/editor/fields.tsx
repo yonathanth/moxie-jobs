@@ -307,6 +307,56 @@ export function AddButton({ label, onClick }: { label: string; onClick: () => vo
   );
 }
 
+const LINK_KINDS = [
+  { label: "LinkedIn", placeholder: "linkedin.com/in/your-name" },
+  { label: "GitHub", placeholder: "github.com/your-name" },
+  { label: "Portfolio", placeholder: "your-site.com" },
+] as const;
+
+/** Links on the CV (LinkedIn, GitHub, portfolio…): a name and an address each, with quick adds for the usual ones. */
+export function LinkList({ links, onChange }: { links: { label: string; url: string }[]; onChange: (links: { label: string; url: string }[]) => void }) {
+  const set = (i: number, patch: Partial<{ label: string; url: string }>) => onChange(links.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const has = (label: string) => links.some((l) => l.label.trim().toLowerCase() === label.toLowerCase());
+  const placeholderFor = (label: string) => LINK_KINDS.find((k) => k.label.toLowerCase() === label.trim().toLowerCase())?.placeholder ?? "https://…";
+  return (
+    <div className="space-y-2.5 border-t border-neutral-200 pt-3.5" data-field="links">
+      <span className={labelClass}>Links</span>
+      {links.map((l, i) => (
+        <div key={i} className="flex items-start gap-2">
+          <div className="grid flex-1 grid-cols-[7.5rem_1fr] gap-2">
+            <input value={l.label} onChange={(e) => set(i, { label: e.target.value })} placeholder="LinkedIn" aria-label="Link name" className={inputClass} />
+            <input type="url" inputMode="url" value={l.url} onChange={(e) => set(i, { url: e.target.value })} placeholder={placeholderFor(l.label)} aria-label="Link address" className={inputClass} />
+          </div>
+          <button type="button" onClick={() => onChange(links.filter((_, j) => j !== i))} className={cx(iconButtonClass, "mt-1.5 hover:bg-red-50 hover:text-red-600")} aria-label="Remove link">
+            <Trash2 className="size-4" />
+          </button>
+        </div>
+      ))}
+      <div className="flex flex-wrap gap-1.5">
+        {LINK_KINDS.filter((k) => !has(k.label)).map((k) => (
+          <button
+            key={k.label}
+            type="button"
+            onClick={() => onChange([...links, { label: k.label, url: "" }])}
+            className="inline-flex items-center gap-1 rounded-full border border-dashed border-neutral-300 px-3 py-1.5 text-[13px] font-semibold text-neutral-600 hover:border-accent-border hover:text-accent-strong"
+          >
+            <Plus className="size-3.5" />
+            {k.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => onChange([...links, { label: "", url: "" }])}
+          className="inline-flex items-center gap-1 rounded-full border border-dashed border-neutral-300 px-3 py-1.5 text-[13px] font-semibold text-neutral-600 hover:border-accent-border hover:text-accent-strong"
+        >
+          <Plus className="size-3.5" />
+          Other link
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Bullet points of a role, one box each. */
 export function BulletList({ bullets, onChange }: { bullets: string[]; onChange: (b: string[]) => void }) {
   return (

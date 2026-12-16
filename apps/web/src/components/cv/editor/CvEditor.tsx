@@ -4,7 +4,7 @@ import { AlignLeft, Award, Briefcase, GraduationCap, Languages, UserRound, Wrenc
 import { useEffect, useState } from "react";
 import type { CvContent } from "@ethio/shared";
 import type { IconTone } from "../../ui";
-import { AddButton, AutoArea, BulletList, CheckboxField, EntryCard, Field, MonthField, SectionCard, TagInput } from "./fields";
+import { AddButton, AutoArea, BulletList, CheckboxField, EntryCard, Field, LinkList, MonthField, SectionCard, TagInput } from "./fields";
 
 type Exp = NonNullable<CvContent["experience"]>[number];
 type Edu = NonNullable<CvContent["education"]>[number];
@@ -140,6 +140,7 @@ export function CvEditor({ content: c, onChange, target }: { content: CvContent;
             <Field label="Email" name="email" type="email" value={c.personal?.email} onChange={(v) => setPersonal("email", v)} placeholder="you@email.com" />
             <Field label="Phone" name="phone" type="tel" value={c.personal?.phone} onChange={(v) => setPersonal("phone", v)} placeholder="+251 9…" />
             <Field label="Location" name="location" value={c.personal?.location} onChange={(v) => setPersonal("location", v)} placeholder="Addis Ababa, Ethiopia" />
+            <LinkList links={c.personal?.links ?? []} onChange={(links) => set({ personal: { ...c.personal, links } })} />
           </>
         );
       case "summary":
