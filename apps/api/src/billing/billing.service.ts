@@ -53,6 +53,20 @@ const HOSTED_ABANDON_AFTER_MS = 24 * 60 * 60_000;
 const RECONCILE_EVERY_MS = 2 * 60_000;
 /** Chapa's list of wallets and banks is cached this long. */
 const METHODS_TTL_MS = 10 * 60_000;
+/** Shown when Chapa refuses our own key (401/403): nothing the person can fix, so no retry loop on a raw code. */
+const PAYMENTS_PAUSED = "Payments are paused for a short while on our side. Nothing was charged. Please try again later today.";
+/** Admins are told about a refused key at most this often. */
+const AUTH_ALERT_EVERY_MS = 60 * 60_000;
+
+/** Chapa refused our credentials (revoked key, restricted account): our problem, not the payer's. */
+function chapaRefusedUs(err: unknown): err is ChapaError {
+  return err instanceof ChapaError && (err.status === 401 || err.status === 403);
+}
+
+/** Chapa's own words about what was entered; our "Chapa 4xx" fallback (no message from Chapa) isn't one. */
+function chapaUserMessage(err: ChapaError): string | null {
+  return /^Chapa \d{3}$/.test(err.message) ? null : err.message;
+}
 
 @Injectable()
 export class BillingService implements OnModuleInit, OnModuleDestroy {
@@ -62,6 +76,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
   private methodsCache: { at: number; list: PayMethodDto[] } | null = null;
   private reconcileTimer: NodeJS.Timeout | null = null;
   private reconciling = false;
+  private authAlertAt = 0;
 
   constructor(
     @Inject(ENV) private readonly env: Env,
@@ -128,8 +143,24 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       return list;
     } catch (err) {
       this.logger.error(`Chapa methods failed: ${String(err)}`);
+      if (chapaRefusedUs(err)) {
+        this.alertAdminsChapaRefused(err);
+        throw new ServiceUnavailableException(PAYMENTS_PAUSED);
+      }
       if (this.methodsCache) return this.methodsCache.list;
       throw new BadGatewayException("Couldn't load payment options. Please try again.");
+    }
+  }
+
+  /** Tells the admins in Telegram (at most hourly) that Chapa refuses our key; never throws. */
+  private alertAdminsChapaRefused(err: ChapaError) {
+    if (Date.now() - this.authAlertAt < AUTH_ALERT_EVERY_MS) return;
+    this.authAlertAt = Date.now();
+    const text =
+      `Chapa is refusing our key (HTTP ${err.status}${err.code ? `, ${err.code}` : ""}). Payments are failing; ` +
+      `people see "payments are paused". Check the Chapa dashboard / CHAPA_SECRET_KEY.`;
+    for (const id of this.env.ADMIN_TELEGRAM_IDS) {
+      void this.bot.send({ telegramId: BigInt(id) }, { text }).catch((e: unknown) => this.logger.warn(`Chapa alert to admin ${id} failed: ${String(e)}`));
     }
   }
 
@@ -218,8 +249,14 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       const message = err instanceof ChapaError ? `${err.message} [${err.code ?? err.status}${err.requestId ? ` ${err.requestId}` : ""}]` : String(err);
       await this.prisma.payment.update({ where: { id: payment.id }, data: { status: "failed", error: message.slice(0, 500) } });
       this.logger.error(`charge failed ${payment.id}: ${message}`);
+      if (err instanceof BadRequestException) throw err;
+      if (chapaRefusedUs(err)) {
+        this.alertAdminsChapaRefused(err);
+        throw new ServiceUnavailableException(PAYMENTS_PAUSED);
+      }
       // Chapa's 4xx messages are about what was entered (number, amount): show them. Anything else: a plain retry message.
-      if (err instanceof ChapaError && err.status >= 400 && err.status < 500) throw new BadRequestException(err.message);
+      const said = err instanceof ChapaError && err.status >= 400 && err.status < 500 ? chapaUserMessage(err) : null;
+      if (said) throw new BadRequestException(said);
       throw new BadGatewayException("Couldn't start the payment. Please try again in a minute.");
     }
   }
