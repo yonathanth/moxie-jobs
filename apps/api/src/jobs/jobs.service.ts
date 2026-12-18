@@ -28,18 +28,16 @@ const MATCHING_MAX_MS = 2 * 60_000;
 const PREMIUM_JOB: Prisma.JobWhereInput = {
   OR: [{ employerType: { in: EMPLOYER_TYPES.filter((e) => e.premium).map((e) => e.id) } }, { isOverseas: true }],
 };
-/** Today's held matches, all shown in the "N more matches today" sheet (a free day rarely holds more than a few dozen). */
-const HELD_SHOWN = 200;
 const LOOKUP_TTL_MS = 10 * 60_000;
 
 /**
- * Why a job is in "For you". "waiting" = held by today's free alert limit: locked until tomorrow (Addis Ababa).
- * heldFrom = start of today for plans with a daily limit, null otherwise (nothing is held then).
+ * Why a job is in "For you". "waiting" = matched over the free daily alert limit: readable, apply locked, on any
+ * day, until they subscribe. heldFrom = start of today for plans with a daily limit, null otherwise (nothing is held then).
  */
 function matchOf(d: { status: string; error: string | null; createdAt: Date }, heldFrom: Date | null): JobCardDto["match"] {
   if (d.status === "sent" || d.status === "pending" || d.status === "sending") return "sent";
   if (d.status === "locked" || d.status === "teased") return "locked";
-  if (d.status === "skipped" && d.error === "daily_cap") return heldFrom && d.createdAt >= heldFrom ? "waiting" : null;
+  if (d.status === "skipped" && d.error === "daily_cap") return heldFrom ? "waiting" : null;
   return null;
 }
 
@@ -74,7 +72,7 @@ export class JobsService {
     return {
       premiumJobs: limits.premiumJobs,
       excludeUnpaid: settings.unpaidJobs === "exclude",
-      // Matches over today's free limit stay locked until tomorrow; plans without a limit see everything.
+      // Matches over the free daily limit stay locked (apply only) until they subscribe; plans without a limit see everything.
       heldFrom: limits.dailyJobCap === null ? null : startOfDayEat(new Date()),
     };
   }
@@ -144,13 +142,12 @@ export class JobsService {
     }
 
     if (q.scope === "for_you") {
-      // Today's matches over the free limit stay out of the list: one "N more matches today" row holds them.
+      // Matches over the free limit are in the list (locked apply); today's count drives the one-line banner.
       const heldToday: Prisma.DeliveryWhereInput | null = heldFrom ? { status: "skipped", error: "daily_cap", createdAt: { gte: heldFrom } } : null;
       const rows = await this.prisma.delivery.findMany({
         where: {
           userId: user.id,
           job: this.jobWhere(q, now, excludeUnpaid),
-          ...(heldToday ? { NOT: heldToday } : {}),
           AND: [FOR_YOU, ...(cursor ? [{ OR: [{ createdAt: { lt: cursor.at } }, { createdAt: cursor.at, id: { lt: cursor.id } }] }] : [])],
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -167,7 +164,6 @@ export class JobsService {
               where: {
                 userId: user.id,
                 job: { AND: [this.jobWhere(q, now, excludeUnpaid), PREMIUM_JOB] },
-                ...(heldToday ? { NOT: heldToday } : {}),
                 AND: [FOR_YOU],
               },
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -177,21 +173,15 @@ export class JobsService {
         page = balanceTop(page, extra, (d) => isPremiumJob(d.job), (d) => d.jobId);
       }
       const where = { userId: user.id, job: this.jobWhere(q, now, excludeUnpaid) };
-      const [held, heldCount] =
-        heldToday && !cursor
-          ? await Promise.all([
-              this.prisma.delivery.findMany({ where: { ...where, ...heldToday }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: HELD_SHOWN, include: { job: true } }),
-              this.prisma.delivery.count({ where: { ...where, ...heldToday } }),
-            ])
-          : [[], 0];
+      const heldCount = heldToday && !cursor ? await this.prisma.delivery.count({ where: { ...where, ...heldToday } }) : 0;
       const [saved, matching] = await Promise.all([
-        this.savedSet(user.id, [...page, ...held].map((d) => d.jobId)),
+        this.savedSet(user.id, page.map((d) => d.jobId)),
         cursor ? false : this.stillMatching(user.id, now),
       ]);
       const matchCard = (d: (typeof page)[number]) => card(d.job, matchOf(d, heldFrom), saved.has(d.jobId));
       return {
         items: page.map(matchCard),
-        ...(heldCount ? { held: { count: heldCount, items: held.map(matchCard) } } : {}),
+        ...(heldCount ? { held: { count: heldCount } } : {}),
         nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, last.id) : null,
         ...(matching ? { matching } : {}),
         ...(cursor || premiumJobs

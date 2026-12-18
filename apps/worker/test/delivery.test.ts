@@ -108,7 +108,7 @@ describe("buildCard", () => {
     const { buttons } = buildCard(job(), { ...opts, webAppUrl: "https://jobs.gomoxie.app", publicApiUrl: "https://api.jobs.gomoxie.app" });
     expect(buttons).toEqual([
       [
-        { text: "See details", web_app: { url: "https://jobs.gomoxie.app/app/jobs/job-1" } },
+        { text: "See details", web_app: { url: "https://jobs.gomoxie.app/app/jobs/job-1?from=alert" } },
         { text: "More jobs", web_app: { url: "https://jobs.gomoxie.app/app/jobs?scope=for_you" } },
       ],
     ]);

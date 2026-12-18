@@ -1,4 +1,4 @@
-import type { ApplyRoute } from "./apply";
+import type { ApplyKind, ApplyRoute } from "./apply";
 import type { BillingPeriod, PaidPlan, Plan } from "./enums";
 import type { City } from "./locations";
 import type { CvPackId, CvProduct, PlanLimits, PriceTable } from "./plans";
@@ -158,7 +158,11 @@ export interface JobCardDto {
   title: string;
   /** Premium job the user's plan doesn't include: details are withheld. */
   locked: boolean;
-  /** Why it's locked: a kind of job the plan doesn't include ("premium"), or a match over today's free alert limit (opens tomorrow). */
+  /**
+   * Why it's locked: a kind of job the plan doesn't include ("premium": teaser fields only), or a match over the
+   * free daily alert limit ("daily_limit": every detail, but no apply / source and contacts hidden in the text;
+   * stays locked until they subscribe).
+   */
   lockReason: "premium" | "daily_limit" | null;
   /** NGO, UN/AU/embassy, foreign company or overseas: shares never name the employer. */
   premium: boolean;
@@ -195,6 +199,8 @@ export interface JobCardDto {
   } | null;
   sourceTitle: string | null;
   sourceUrl: string | null;
+  /** lockReason "daily_limit": how the job is applied to, for the locked button ("Subscribe to apply" / "… see the email"…). */
+  lockedApply?: ApplyKind;
 }
 
 /** for_you = matches, all = browse, saved = bookmarked (newest save first; closed jobs included). */
@@ -241,8 +247,8 @@ export interface JobFeedPage {
   lockedCount?: number;
   /** "For you", first page: the worker is still matching their latest preferences (just set up or edited). Poll until false. */
   matching?: boolean;
-  /** "For you", first page, plans with a daily limit: today's matches over the limit (they open tomorrow), kept out of the list and shown as one row. */
-  held?: { count: number; items: JobCardDto[] };
+  /** "For you", first page, plans with a daily limit: how many of today's matches were over the limit (they're in the list, locked), for the one-line banner. */
+  held?: { count: number };
 }
 
 /** A shared job link (public, no sign-in): enough to want it; applying happens in the bot. */
@@ -334,7 +340,7 @@ export interface AdminSourceDto {
 export interface AdminSettingsDto {
   betaAllPro: boolean;
   unpaidJobs: "label" | "exclude";
-  delivery: { maxJobAgeHours: number; digestHourEat: number; quietFromEat: number; quietToEat: number };
+  delivery: { maxJobAgeHours: number; roundupHourEat: number; quietFromEat: number; quietToEat: number };
   prices: PriceTable;
   planLimits: Record<Plan, PlanLimits>;
   cvPackPrices: Record<CvPackId, number>;

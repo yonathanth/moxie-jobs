@@ -28,7 +28,7 @@ import { APP_NAME } from "@/lib/config";
  * never free text (the hiring card's employer name is signed), so the route can't be used to print arbitrary words on our brand.
  *
  *   /og/msg/upgrade?price=199    /og/msg/cv     /og/msg/packs?p=99,199,349
- *   /og/msg/cap?n=4&cap=10       /og/msg/premium?job=<id>    /og/msg/missed?n=12
+ *   /og/msg/cap?n=4&cap=10       /og/msg/premium?job=<id>    /og/msg/missed?n=12 (evening roundup)
  *   /og/msg/hiring?job=<id>&by=<employer>&sig=<hmac>  (signed by the worker)
  *   /og/msg/welcome  /og/msg/setup  /og/msg/allset
  *   /og/msg/plan?plan=pro&until=2026-12-25   /og/msg/renew?plan=pro&until=…[&lapsed=1]
@@ -122,11 +122,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
     case "cap": {
       const cap = int(q.get("cap"), 1, 999, 5);
       return cardResponse(
-        <Frame badge={{ text: "Today" }} footer={{ note: "Subscribe to get every match, with no daily limit", cta: "Subscribe" }}>
+        <Frame badge={{ text: "Today" }} footer={{ note: "Subscribe to apply to every match, with no daily limit", cta: "Subscribe" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", flexDirection: "column" }}>
-              <Headline size={62} max={560}>{`You've reached today's ${cap} free jobs`}</Headline>
-              <Sub max={540}>New matches after this open in the app tomorrow.</Sub>
+              <Headline size={62} max={560}>{`You've had today's ${cap} free alerts`}</Headline>
+              <Sub max={540}>You can still read new matches. Applying to them needs a subscription.</Sub>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               {[0, 1, 2].map((i) => (
@@ -141,11 +141,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
     case "missed": {
       const n = int(q.get("n"), 1, 999, 3);
       return cardResponse(
-        <Frame badge={{ text: "Yesterday" }} footer={{ note: "Subscribe to get every match the moment it's posted", cta: "See jobs" }}>
+        <Frame badge={{ text: "Today" }} footer={{ note: "Subscribe to get every match the moment it's posted", cta: "See jobs" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", flexDirection: "column" }}>
-              <Headline size={62} max={560}>{`You missed ${n} matching ${n === 1 ? "job" : "jobs"}`}</Headline>
-              <Sub max={540}>They matched you yesterday but weren&apos;t sent in full. Most are still open.</Sub>
+              <Headline size={62} max={560}>{`${n} more matching ${n === 1 ? "job" : "jobs"} today`}</Headline>
+              <Sub max={540}>They matched you after today&apos;s alerts. They&apos;re all in the app.</Sub>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               {[0, 1, 2].map((i) => (

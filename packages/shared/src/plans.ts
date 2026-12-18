@@ -28,6 +28,14 @@ export const DEFAULT_PLAN_LIMITS: Record<Plan, PlanLimits> = {
   career: { maxProfessions: 40, maxFunctions: 12, maxFieldsOfStudy: 10, maxLocations: 20, dailyJobCap: null, premiumJobs: true, cvNewPerMonth: 5, cvTailorPerMonth: null },
 };
 
+/**
+ * Plans with a daily cap (free): the most alert messages a day (or the cap itself, if an admin set it higher).
+ * The first `dailyJobCap` are full alerts; the next ones go out in full with the apply button locked
+ * ("Subscribe to apply"); past this, matches wait for the evening roundup ("N more matches today").
+ * Locked NGO/international previews count toward it too.
+ */
+export const DAILY_ALERT_MAX = 12;
+
 /** Hard ceilings, whatever the settings say (guards against a bad admin value). */
 export const MAX_LIMITS = {
   maxProfessions: 60,

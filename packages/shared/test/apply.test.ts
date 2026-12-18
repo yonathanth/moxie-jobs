@@ -23,3 +23,23 @@ describe("apply routes", () => {
     expect(isJobBoardUrl("https://jobs.unicef.org/x")).toBe(false);
   });
 });
+
+describe("locked apply", () => {
+  it("labels the button by what subscribing reveals", async () => {
+    const { lockedApplyLabel } = await import("../src/apply");
+    expect(lockedApplyLabel("link")).toBe("Subscribe to apply");
+    expect(lockedApplyLabel("email")).toBe("Subscribe to see the email");
+    expect(lockedApplyLabel("phone")).toBe("Subscribe to see the number");
+    expect(lockedApplyLabel("source")).toBe("Subscribe to see the source");
+  });
+
+  it("hides emails, links, handles and phone numbers, not years or pay", async () => {
+    const { redactContacts, hasContact } = await import("../src/apply");
+    expect(redactContacts("Send your CV to hr@abc.com.et or call 0911 234 567.")).toBe("Send your CV to [hidden] or call [hidden].");
+    expect(redactContacts("Apply at https://abc.et/jobs/12 or www.abc.et, Telegram @abc_hr")).toBe("Apply at [hidden] or [hidden] Telegram [hidden]");
+    expect(redactContacts("Call +251-911-234567 or (011) 551 2345")).toBe("Call [hidden] or [hidden]");
+    expect(redactContacts("Salary 25,000 Br, 2015-2024 experience, 3 positions")).toBe("Salary 25,000 Br, 2015-2024 experience, 3 positions");
+    expect(hasContact("Join t.me/abcjobs")).toBe(true);
+    expect(hasContact("Five years of accounting")).toBe(false);
+  });
+});

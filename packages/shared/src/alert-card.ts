@@ -1,4 +1,4 @@
-import type { ApplyFields } from "./apply";
+import { applyRoute, lockedApplyLabel, redactContacts, type ApplyFields } from "./apply";
 import { deadlineText, educationText, employerLabel, experienceText, genderText, jobTypeText, locationText, notStated, salaryText, type JobFacts } from "./jobs";
 
 /**
@@ -6,8 +6,10 @@ import { deadlineText, educationText, employerLabel, experienceText, genderText,
  * between each, so the card reads easily. Requirements and how to apply are
  * not in it (they are on the Mini App job page).
  * Two buttons side by side, both opening the Mini App (needs https):
- *   [ See details ] [ More jobs ]   the job's page / the For you feed
+ *   [ See details ] [ More jobs ]   the job's page (?from=alert records Delivery.clickedAt) / the For you feed
  * On http (local dev) they fall back to callbacks the bot answers.
+ * Locked (a free match over today's limit, `locked`): the same card without the source, contacts hidden in the
+ * summary, a line saying why, and [ Subscribe to apply | see the email | … ] [ See details ].
  */
 
 export interface CardJob extends JobFacts, ApplyFields {
@@ -59,6 +61,8 @@ export function buildCard(
     now?: Date;
     /** Visible characters the text may use (a photo caption allows 1024); the summary is shortened to fit. */
     maxChars?: number;
+    /** Over today's free limit: readable, but applying needs a subscription. */
+    locked?: { dailyCap: number };
   },
 ): Card {
   const now = opts.now ?? new Date();
@@ -79,29 +83,35 @@ export function buildCard(
   for (const [label, value] of facts) if (value) lines.push("", `<b>${label}:</b> ${e(value)}`);
 
   const head = lines.length;
-  lines.push("", e(job.summary));
+  const summary = opts.locked ? redactContacts(job.summary) : job.summary;
+  lines.push("", e(summary));
 
   const missing = notStated(job);
   lines.push("");
   if (missing.length) lines.push(`<i>Not stated: ${e(missing.join(", "))}</i>`);
-  lines.push(`<i>via ${e(opts.sourceTitle)}</i>`);
+  if (opts.locked) lines.push(`<i>Over today's ${opts.locked.dailyCap} free alerts. Subscribe to apply to every match.</i>`);
+  else lines.push(`<i>via ${e(opts.sourceTitle)}</i>`);
 
   if (opts.maxChars) {
     const over = visibleLength(lines.join("\n")) - opts.maxChars;
     if (over > 0) {
-      const keep = job.summary.length - over - 1;
+      const keep = summary.length - over - 1;
       // Too little room for a useful summary: drop it.
       if (keep < 40) lines.splice(head, 2);
-      else lines[head + 1] = e(`${job.summary.slice(0, keep).trimEnd()}…`);
+      else lines[head + 1] = e(`${summary.slice(0, keep).trimEnd()}…`);
     }
   }
 
   const app = opts.webAppUrl?.startsWith("https://") ? (opts.webAppUrl.endsWith("/") ? opts.webAppUrl.slice(0, -1) : opts.webAppUrl) : null;
+  const details = (extra = ""): InlineButton => ({ text: "See details", web_app: { url: `${app}/app/jobs/${job.id}?from=alert${extra}` } });
+  if (opts.locked) {
+    // Never the "See details" callback here: the bot's reply to it says how to apply.
+    const label = lockedApplyLabel(applyRoute(job).kind);
+    const row: InlineButton[] = app ? [{ ...details("&subscribe=1"), text: label }, details()] : [{ text: "More jobs", callback_data: MORE_JOBS_CALLBACK }];
+    return { text: lines.join("\n"), buttons: [row] };
+  }
   const row: InlineButton[] = app
-    ? [
-        { text: "See details", web_app: { url: `${app}/app/jobs/${job.id}` } },
-        { text: "More jobs", web_app: { url: `${app}/app/jobs?scope=for_you` } },
-      ]
+    ? [details(), { text: "More jobs", web_app: { url: `${app}/app/jobs?scope=for_you` } }]
     : [
         { text: "See details", callback_data: detailsCallback(opts.deliveryId) },
         { text: "More jobs", callback_data: MORE_JOBS_CALLBACK },

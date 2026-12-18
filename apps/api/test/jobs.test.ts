@@ -87,9 +87,27 @@ describe("toCard", () => {
     expect(toCard(job({ employerType: "local_private" }), { ...ctx, premiumJobs: false }).locked).toBe(false);
   });
 
-  it("locks a match over today's free limit until tomorrow, and says why", () => {
-    const held = toCard(job({ employerType: "local_private" }), { ...ctx, premiumJobs: false, match: "waiting", heldToday: true });
-    expect(held).toMatchObject({ locked: true, lockReason: "daily_limit", company: null, apply: null, summary: null });
+  it("a match over the free limit: every detail, but apply, source and contacts locked", () => {
+    const held = toCard(
+      job({
+        employerType: "local_private",
+        company: "Abc PLC",
+        summary: "Keeps the books. Send your CV to jobs@abc.et or call 0911 234 567.",
+        requirements: ["BA in Accounting", "Send CV and documents to jobs@abc.et"],
+      }),
+      { ...ctx, premiumJobs: false, match: "waiting", heldToday: true },
+    );
+    expect(held).toMatchObject({
+      locked: true,
+      lockReason: "daily_limit",
+      company: "Abc PLC",
+      apply: null,
+      sourceTitle: null,
+      sourceUrl: null,
+      lockedApply: "email",
+      summary: "Keeps the books. Send your CV to [hidden] or call [hidden].",
+      requirements: ["BA in Accounting"],
+    });
     expect(toCard(job(), { ...ctx, premiumJobs: false }).lockReason).toBe("premium");
     expect(toCard(job({ employerType: "local_private" }), { ...ctx, premiumJobs: false }).lockReason).toBeNull();
   });

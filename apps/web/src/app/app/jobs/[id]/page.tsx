@@ -7,12 +7,12 @@ import { TailorCvModal } from "@/components/cv/TailorCvModal";
 import { useCvList } from "@/components/cv/hooks";
 import { Suspense, useEffect, useState } from "react";
 import { ScreenSkeleton } from "@/components/skeletons";
-import type { JobCardDto } from "@ethio/shared";
+import { lockedApplyLabel, type JobCardDto } from "@ethio/shared";
 import { SaveButton, ShareButton } from "@/components/jobs/JobActions";
 import { daysLeft, postedAgo } from "@/components/jobs/JobCard";
 import { useBackButton, useJob } from "@/components/miniapp/hooks";
 import { usePaywall } from "@/components/paywall";
-import { Badge, Button, Card, CenteredMessage, Dialog, IconTile, StickyFooter, cx } from "@/components/ui";
+import { Badge, Button, Card, CenteredMessage, IconTile, StickyFooter, cx } from "@/components/ui";
 import { useSession } from "@/components/miniapp/session";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/plans";
@@ -58,10 +58,13 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
   const { token } = useSession();
   const [cvHighlight] = useState(wantsCv);
 
-  // Activity for Admin → Analytics (the API keeps one view per job per 10 min).
+  // Activity for Admin → Analytics (the API keeps one view per job per 10 min). Opened from a bot alert's button
+  // (?from=alert): tagged so the API records the alert's tap (Delivery.clickedAt).
+  const [fromAlert] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("from") === "alert");
   useEffect(() => {
-    if (token) api.track(token, "job_view", job.id).catch(() => undefined);
-  }, [token, job.id]);
+    if (token) api.track(token, "job_view", job.id, fromAlert ? "alert" : undefined).catch(() => undefined);
+  }, [token, job.id, fromAlert]);
+  const held = job.lockReason === "daily_limit";
 
   // "Subscribe to see details" on a bot preview opens /app/jobs/<id>?subscribe=1: the paywall right away, and after
   // paying they're brought back here with the job unlocked. Already unlocked (paid since): just the job.
@@ -75,7 +78,7 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
     }
     if (!job.locked) return;
-    const t = setTimeout(() => paywall.gate(job.lockReason === "daily_limit" ? "daily_cap" : "premium_job", { then: `/app/jobs/${job.id}` }), 400);
+    const t = setTimeout(() => paywall.gate(held ? "apply_locked" : "premium_job", { then: `/app/jobs/${job.id}` }), 400);
     return () => clearTimeout(t);
     // Once, when the job first shows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,8 +121,8 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2 px-1">
-        {job.employerLabel && <Badge tone={job.locked ? "accent" : "neutral"}>{job.employerLabel}</Badge>}
-        {job.lockReason === "daily_limit" && <Badge>Opens tomorrow</Badge>}
+        {job.employerLabel && <Badge tone={job.locked && !held ? "accent" : "neutral"}>{job.employerLabel}</Badge>}
+        {held && <Badge>Over today&apos;s limit</Badge>}
         <span className="text-xs text-hint-light">Posted {postedAgo(job.firstSeenAt).toLowerCase()}</span>
       </div>
       <h1 className="mt-2 px-1 text-[24px] font-bold leading-tight tracking-tight">{job.title}</h1>
@@ -129,9 +132,7 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
         <ShareButton job={job} variant="pill" />
       </div>
 
-      {job.lockReason === "daily_limit" ? (
-        <HeldPanel onUpgrade={() => paywall.gate("daily_cap")} />
-      ) : job.locked ? (
+      {job.locked && !held ? (
         <Card className="mt-5 border-accent-border bg-[linear-gradient(120deg,var(--accent-soft)_0%,#ffffff_70%)]">
           <div className="flex items-start gap-3">
             <IconTile>
@@ -195,7 +196,11 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
           <section className="mt-5">
             <h2 className="mb-2 px-1 text-[15px] font-semibold">How to apply</h2>
             <Card>
-              <HowToApply job={job} />
+              {held ? (
+                <p className="text-[15px] leading-relaxed text-hint">This match came after today&apos;s free alerts. Subscribe to see how to apply.</p>
+              ) : (
+                <HowToApply job={job} />
+              )}
             </Card>
           </section>
 
@@ -206,6 +211,7 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
       {!job.locked && (sourceUrl || (job.apply && job.apply.route.kind !== "source")) && (
         <ApplyBar job={job} sourceUrl={sourceUrl} closed={closed} />
       )}
+      {held && <LockedApplyBar job={job} closed={closed} onSubscribe={() => paywall.gate("apply_locked", { then: `/app/jobs/${job.id}` })} />}
     </main>
   );
 }
@@ -310,6 +316,28 @@ function ApplyBar({ job, sourceUrl, closed }: { job: JobCardDto; sourceUrl: stri
   );
 }
 
+/**
+ * A match over the free daily limit: the same bottom button, saying what subscribing reveals (apply link, email,
+ * number or the original post); it opens the paywall and comes back here unlocked.
+ */
+function LockedApplyBar({ job, closed, onSubscribe }: { job: JobCardDto; closed: boolean; onSubscribe: () => void }) {
+  return (
+    <StickyFooter>
+      {closed && <p className="text-center text-[13px] text-hint">This job has closed.</p>}
+      <Button
+        variant={closed ? "secondary" : "accent"}
+        onClick={() => {
+          haptic.select();
+          onSubscribe();
+        }}
+      >
+        <Lock className="size-4" />
+        {lockedApplyLabel(job.lockedApply ?? "source")}
+      </Button>
+    </StickyFooter>
+  );
+}
+
 function Fact({
   icon: Icon,
   label,
@@ -385,68 +413,6 @@ function HowToApply({ job }: { job: JobCardDto }) {
           Open application page
           <ExternalLink className="size-3.5" />
         </button>
-      )}
-    </>
-  );
-}
-
-/**
- * A match over today's free alert limit: the details stay hidden until tomorrow (Addis Ababa), or now with Pro.
- * Opening it asks right away; the panel stays on the page after the prompt is closed.
- */
-function HeldPanel({ onUpgrade }: { onUpgrade: () => void }) {
-  const router = useRouter();
-  const { me } = useSession();
-  const [prompt, setPrompt] = useState(true);
-  const cap = me.limits.dailyJobCap ?? 5;
-  const body = `You've seen today's ${cap} free jobs. This one opens for free tomorrow, or subscribe to see the employer and how to apply now.`;
-  const upgrade = () => {
-    setPrompt(false);
-    onUpgrade();
-  };
-  return (
-    <>
-      <Card className="mt-5 border-accent-border bg-[linear-gradient(120deg,var(--accent-soft)_0%,#ffffff_70%)]">
-        <div className="flex items-start gap-3">
-          <IconTile>
-            <Clock className="size-5" />
-          </IconTile>
-          <div>
-            <p className="text-[15px] font-semibold">Over today&apos;s free limit</p>
-            <p className="mt-1 text-[13px] text-hint">{body}</p>
-          </div>
-        </div>
-        <div className="mt-4">
-          <Button variant="accent" onClick={upgrade}>
-            Subscribe to see it now
-          </Button>
-        </div>
-      </Card>
-      {prompt && (
-        <Dialog
-          labelId="held-job-title"
-          onClose={() => setPrompt(false)}
-          icon={
-            <IconTile>
-              <Clock className="size-5" />
-            </IconTile>
-          }
-          title="This job opens tomorrow"
-          body={body}
-        >
-          <Button variant="accent" onClick={upgrade}>
-            Subscribe to see it now
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setPrompt(false);
-              router.push("/app/jobs?scope=for_you");
-            }}
-          >
-            I&apos;ll see it tomorrow
-          </Button>
-        </Dialog>
       )}
     </>
   );

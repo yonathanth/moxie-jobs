@@ -7,16 +7,16 @@ import { startOfDayEat, todayAtEat } from "./schedule";
 import { previewLinks } from "./sender";
 
 /**
- * Every morning (settings.delivery.digestHourEat, default 8:00 Addis Ababa) each free user gets ONE picture
- * message listing the jobs that matched them yesterday but weren't sent in full: over the daily limit, or a
- * kind of job the plan doesn't include. At most 10 (title and employer; the kind of employer, never the name,
- * for jobs the plan locks), with See jobs | Subscribe. Still-open jobs only; nothing missed, nothing sent.
- * UserPreferences.lastBatchAt records the last one (one per day).
+ * Every evening (settings.delivery.roundupHourEat, default 20:00 Addis Ababa) each free user who hit the day's
+ * alert maximum (DAILY_ALERT_MAX, see sender.ts) gets ONE picture message listing today's matches that got no
+ * message: over the daily limit with no alert left, or a kind of job the plan doesn't include that wasn't
+ * previewed. At most 10 (title and employer; the kind of employer, never the name, for jobs the plan locks),
+ * with See jobs | Subscribe. Still-open jobs only; nothing held back, nothing sent.
+ * UserPreferences.lastBatchAt records the last one (one per day). Replaced the morning "missed yesterday" list.
  */
 
 const CHECK_MS = 10 * 60_000;
-const DAY_MS = 24 * 3_600_000;
-/** Sent until this long after the hour (worker restarts); later than that waits for tomorrow. */
+/** Sent until this long after the hour (worker restarts); later than that is skipped for the day. */
 const WINDOW_MS = 4 * 3_600_000;
 
 export class MissedDigest {
@@ -37,15 +37,16 @@ export class MissedDigest {
     this.busy = true;
     try {
       const settings = await loadSettings();
-      const at = todayAtEat(now, settings.delivery.digestHourEat);
+      const at = todayAtEat(now, settings.delivery.roundupHourEat);
       if (now < at || now.getTime() - at.getTime() > WINDOW_MS) return 0;
 
       const today = startOfDayEat(now);
-      const yesterday = new Date(today.getTime() - DAY_MS);
       const missed = await prisma.delivery.findMany({
         where: {
-          createdAt: { gte: yesterday, lt: today },
-          OR: [{ status: { in: ["locked", "teased"] } }, { status: "skipped", error: "daily_cap" }],
+          createdAt: { gte: today },
+          // Got no message today (alerts and previews set sentAt).
+          sentAt: null,
+          OR: [{ status: "locked" }, { status: "skipped", error: "daily_cap" }],
           job: { status: "active", OR: [{ deadline: null }, { deadline: { gt: now } }] },
         },
         orderBy: { createdAt: "desc" },
@@ -92,7 +93,7 @@ export class MissedDigest {
         await prisma.$executeRaw`UPDATE "UserPreferences" SET "lastBatchAt" = ${now} WHERE "userId" = ${user.id}`;
         sent++;
       }
-      if (sent) log.info({ users: sent }, "missed-jobs messages sent");
+      if (sent) log.info({ users: sent }, "evening roundups sent");
       return sent;
     } catch (err) {
       log.error({ error: String(err) }, "missed-jobs run failed");

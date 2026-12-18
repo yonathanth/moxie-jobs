@@ -75,8 +75,8 @@ export function pickNudge(me: MeDto, now: number): Nudge | null {
         every: 20 * HOUR,
         quiet: true,
         reason: "daily_cap",
-        title: w > 0 ? `${w} more ${w === 1 ? "job is" : "jobs are"} waiting for you` : `You've had today's ${cap} alerts`,
-        body: "You've reached today's free limit. Pro sends every match the moment it's posted, with no daily limit.",
+        title: w > 0 ? `${w} more ${w === 1 ? "match" : "matches"} today` : `You've had today's ${cap} free alerts`,
+        body: "You can read every match. Subscribe to apply to all of them, the moment they're posted.",
         then: "/app/jobs?scope=for_you",
       };
     }

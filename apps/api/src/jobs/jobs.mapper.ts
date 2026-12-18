@@ -16,6 +16,8 @@ import {
   type JobCardDto,
   type PublicJobDto,
   hirerPhrase,
+  hasContact,
+  redactContacts,
 } from "@ethio/shared";
 
 /** Pure feed helpers: DTO mapping (redacting locked jobs: kinds the plan lacks, or over today's limit), cursors, filter mapping. Unit-tested. */
@@ -24,7 +26,7 @@ export interface CardContext {
   /** The user's plan includes premium jobs. */
   premiumJobs: boolean;
   match: JobCardDto["match"];
-  /** Matched over today's free alert limit: locked until tomorrow. */
+  /** Matched over today's free alert limit (any day, while on a plan with a limit): readable, apply locked. */
   heldToday?: boolean;
   /** The user bookmarked it. */
   saved?: boolean;
@@ -52,6 +54,29 @@ export function toCard(job: Job, ctx: CardContext): JobCardDto {
     deadline: job.deadline?.toISOString() ?? null,
     firstSeenAt: job.firstSeenAt.toISOString(),
   };
+  if (lockReason === "daily_limit") {
+    // Over today's free alert limit: the whole job, except how to reach the employer (apply, source, and any
+    // email / phone / link inside the text). The job page's button says what subscribing reveals (`lockedApply`).
+    const fields = job.fieldOfStudyIds.filter((id) => id !== "any_field").map((id) => ctx.fieldNames.get(id) ?? "").filter(Boolean);
+    return {
+      ...base,
+      company: job.company,
+      experience: experienceText(job.experienceMin, job.experienceMax),
+      education: educationText(job.educationLevel, fields),
+      jobType: jobTypeText(job.employmentType, job.positions),
+      salary: salaryText(job.salaryRaw, job.qualityFlags.includes("unpaid")),
+      gender: genderText(job.genderReq),
+      summary: redactContacts(job.summary),
+      skills: job.skills,
+      // A requirement that only says how to apply ("Send your CV to …") goes; others keep their text.
+      requirements: job.requirements.filter((r) => !hasContact(r)),
+      notStated: notStated(job),
+      apply: null,
+      lockedApply: applyRoute(job).kind,
+      sourceTitle: null,
+      sourceUrl: null,
+    };
+  }
   if (locked) {
     // Teaser only: enough to want it, not enough to apply without upgrading.
     return {

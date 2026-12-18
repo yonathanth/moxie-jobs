@@ -4,6 +4,7 @@ import { Bot, BotError, GrammyError, HttpError, InputFile, type Context } from "
 import type { User } from "@ethio/db";
 import { ENV, type Env } from "../config/config.module";
 import {
+  DAILY_ALERT_MAX,
   MOMENT_IMAGES,
   PLAN_NAME,
   applyHowText,
@@ -12,7 +13,6 @@ import {
   cvPromo,
   kindMatchPreview,
   missedDigest,
-  overLimitPreview,
   previewJobOf,
   versionedCardUrl,
   employerLabel,
@@ -304,14 +304,14 @@ export class BotService implements OnApplicationBootstrap, OnModuleDestroy {
     const packs = packsPromo(resolveCvPackPrices(settings));
     await label(++n, "B2 · CV packs", "Marketing slot, anyone out of CVs (free or paid)");
     await this.sendPhoto(chat, packs.image, photo(packs));
-    // Free plan previews (worker sender / digest): over the daily limit, a kind of job the plan lacks, and the morning list.
+    // Free plan (worker sender / digest): over the daily limit (locked apply), a kind of job the plan lacks, and the evening roundup.
     const links: PreviewLinks = { app: web, bot: `https://t.me/${this.env.TELEGRAM_BOT_USERNAME}` };
     const inline = (buttons: InlineButton[][]) => (buttons.length ? { inline_keyboard: buttons as never } : undefined);
     if (job) {
-      const over = overLimitPreview(previewJobOf(job), freeCap, links);
+      const over = buildCard(job, { sourceTitle: "Example channel", deliveryId: "preview", webAppUrl: web, locked: { dailyCap: freeCap } });
       await label(++n, "Daily limit reached", `Free users, once a day, right after their ${freeCap}th full alert`);
       await this.sendPhoto(chat, limitReachedPromo(freeCap).image, photo(limitReachedPromo(freeCap)));
-      await label(++n, "Over today's limit", `Free users, each match after the first ${freeCap} of the day (job opens in the app tomorrow)`);
+      await label(++n, "Over today's limit", `Free users, matches after the first ${freeCap} of the day, up to ${Math.max(DAILY_ALERT_MAX, freeCap)} alerts a day (apply locked)`);
       await this.bot.api.sendMessage(chat, over.text, { parse_mode: "HTML", reply_markup: inline(over.buttons), link_preview_options: { is_disabled: true } });
     }
     if (premium) {
@@ -332,7 +332,7 @@ export class BotService implements OnApplicationBootstrap, OnModuleDestroy {
       freeCap,
       links,
     )!;
-    await label(++n, "Missed yesterday", `Free users, every morning at ${settings.delivery.digestHourEat}:00, at most 10 jobs`);
+    await label(++n, "Evening roundup", `Free users past ${Math.max(DAILY_ALERT_MAX, freeCap)} alerts today, at ${settings.delivery.roundupHourEat}:00, at most 10 jobs`);
     await this.sendPhoto(chat, missed.image, { text: missed.caption, reply_markup: inline(missed.buttons) });
     const renew = renewPromo("pro", soon, false);
     await label(++n, "Renewal reminder", "Paid users, 2 days before the plan ends");

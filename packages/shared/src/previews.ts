@@ -4,11 +4,11 @@ import { isUnpaidJob, locationText, salaryText, type JobFacts } from "./jobs";
 
 /**
  * Previews for matches the free plan doesn't send in full. Pure, so the copy is unit-tested.
- *   over the daily limit  → text: "New match: <title>", a sentence ("A company is hiring a part-time Accountant to …"),
- *                            place · deadline · salary, then one link and one button (Subscribe to see details)
- *   NGO, international organization, embassy, international company, abroad → the same under a picture,
- *                            ending "NGO jobs are for subscribers." (the specific kind)
- *   every morning          → the jobs they missed yesterday (at most 10, title and employer) + See jobs / Subscribe
+ *   NGO, international organization, embassy, international company, abroad → under a picture: "An NGO is hiring:
+ *                            <title>", a sentence ("An NGO is hiring a Finance Officer to …"), place · deadline · salary,
+ *                            ending "NGO jobs are for subscribers." (the specific kind), one link and one button
+ *   every evening          → today's matches past the day's alert maximum (at most 10, title and employer) + See jobs / Subscribe
+ * (Matches over the daily limit go out as the normal alert card with the apply button locked: `buildCard` `locked`.)
  * Never the employer's name, requirements, experience, education or how to apply. Never says "premium" to people.
  * The link in the text is a t.me deep link that opens the Mini App, so it works even where buttons don't show.
  */
@@ -158,11 +158,6 @@ const proButton = (l: PreviewLinks, jobId: string): InlineButton[][] => {
   return row.length ? [row] : [];
 };
 
-/** A match over the free daily limit: what it is, not who or how to apply. Opens in the app tomorrow. */
-export function overLimitPreview(job: PreviewJob, dailyCap: number, l: PreviewLinks): { text: string; buttons: InlineButton[][] } {
-  return { text: body(job, [`You've reached your ${dailyCap} free jobs for today.`, proLine(l, job.id)]), buttons: proButton(l, job.id) };
-}
-
 /** An NGO, international organization, embassy, international company or abroad job the free plan doesn't include: a picture preview. */
 export function kindMatchPreview(
   job: PreviewJob & { employerType: string | null; isOverseas: boolean },
@@ -199,17 +194,17 @@ const CAPTION_MAX = 1000;
 export const MISSED_DIGEST_MAX = 10;
 
 /**
- * The morning message: jobs that matched yesterday but weren't sent in full (over the limit, or a kind the
- * plan doesn't include). At most 10, title and employer. Null when there's nothing.
+ * The evening roundup: today's matches that got no alert because the day's alert maximum (`DAILY_ALERT_MAX`) was
+ * reached. At most 10, title and employer. Null when there's nothing.
  */
 export function missedDigest(jobs: MissedJob[], total: number, dailyCap: number | null, l: PreviewLinks): { image: string; caption: string; buttons: InlineButton[][] } | null {
   if (!jobs.length || total <= 0) return null;
   const visible = (s: string) => s.replace(/<[^>]+>/g, "").replace(/&(amp|lt|gt);/g, "x").length;
-  const head = [`<b>You missed ${total} matching ${total === 1 ? "job" : "jobs"} yesterday</b>`, ""];
+  const head = [`<b>${total} more matching ${total === 1 ? "job" : "jobs"} today</b>`, ""];
   const foot = (more: number) => [
     ...(more > 0 ? [`…and ${more} more.`] : []),
     "",
-    `${link(startApp(l, "jobs"), "See them in the app")}, or ${link(startApp(l, "plans"), "subscribe")} to get every match the moment it's posted${dailyCap ? `, not just ${dailyCap} a day` : ""}.`,
+    `${link(startApp(l, "jobs"), "See them in the app")}, or ${link(startApp(l, "plans"), "subscribe")} to get every match the moment it's posted and apply to all of them${dailyCap ? `, not just ${dailyCap} a day` : ""}.`,
   ];
   let shown = jobs.slice(0, MISSED_DIGEST_MAX);
   const build = () => {

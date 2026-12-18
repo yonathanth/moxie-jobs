@@ -45,11 +45,16 @@ export class UsersService {
   }
 
   /**
-   * Activity for Admin → Analytics. app_open: at most one per 30 min; job_view: at most one per job per 10 min;
+   * Activity for Admin → Analytics. app_open: at most one per 30 min; job_view: at most one per job per 10 min
+   * (ref "alert" = opened from a bot alert, which also sets Delivery.clickedAt);
    * source_click and paywall_view (ref = the reason): every time. Never throws (tracking must not break the app).
    */
   async recordEvent(userId: string, kind: UserEventKind, jobId?: string, ref?: string): Promise<void> {
     try {
+      // Opened from a bot alert's button (job page ?from=alert): the alert's first tap.
+      if (kind === "job_view" && ref === "alert" && jobId) {
+        await this.prisma.delivery.updateMany({ where: { userId, jobId, clickedAt: null }, data: { clickedAt: new Date() } });
+      }
       const within = kind === "app_open" ? 30 * 60_000 : kind === "job_view" ? 10 * 60_000 : 0;
       if (within) {
         const recent = await this.prisma.userEvent.findFirst({

@@ -26,13 +26,13 @@ export const settingsSchema = z.object({
     .object({
       /** Don't alert on jobs first posted longer ago than this (e.g. catch-up backfill). */
       maxJobAgeHours: z.number().int().min(1).max(168).default(48),
-      /** Hour (Addis Ababa time) of the morning "jobs you missed yesterday" message for free users. */
-      digestHourEat: z.number().int().min(0).max(23).default(8),
+      /** Hour (Addis Ababa time) of the evening "N more matches today" roundup for free users (matches past the day's alert maximum). Replaced the morning digestHourEat on 2026-12-18. */
+      roundupHourEat: z.number().int().min(0).max(23).default(20),
       /** Quiet hours (Addis Ababa time): alerts matched from quietFromEat until quietToEat wait until quietToEat. Equal = off. */
       quietFromEat: z.number().int().min(0).max(23).default(22),
       quietToEat: z.number().int().min(0).max(23).default(7),
     })
-    .default({ maxJobAgeHours: 48, digestHourEat: 8, quietFromEat: 22, quietToEat: 7 }),
+    .default({ maxJobAgeHours: 48, roundupHourEat: 20, quietFromEat: 22, quietToEat: 7 }),
   /** Marketing messages (pictures, worker `delivery/promo.ts`): one per user in each send slot (Addis Ababa "HH:MM"). */
   marketing: z
     .object({

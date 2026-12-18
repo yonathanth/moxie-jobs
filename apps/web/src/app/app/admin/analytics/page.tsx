@@ -213,6 +213,7 @@ function Body({ a }: { a: AdminAnalyticsDto }) {
 const SOURCE_LABEL: Record<string, string> = {
   "paywall:premium_job": "Premium job",
   "paywall:daily_cap": "Daily alert limit",
+  "paywall:apply_locked": "Locked apply (over the limit)",
   "paywall:professions": "Role limit",
   "paywall:categories": "Category limit",
   "paywall:fields": "Field of study limit",

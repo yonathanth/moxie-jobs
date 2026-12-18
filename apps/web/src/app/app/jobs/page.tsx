@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { Bookmark, ChevronRight, Clock, Lock, Search, SlidersHorizontal, X } from "lucide-react";
+import { Bookmark, Lock, Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -25,7 +25,7 @@ import {
 import { MAX_FEED_ITEMS, useJob, useJobFeed, useTaxonomy } from "@/components/miniapp/hooks";
 import { useSession } from "@/components/miniapp/session";
 import { usePaywall } from "@/components/paywall";
-import { Button, Chip, Sheet, Spinner } from "@/components/ui";
+import { Button, Chip, Spinner } from "@/components/ui";
 import { haptic } from "@/lib/telegram";
 
 export default function JobsPage() {
@@ -94,7 +94,7 @@ function Feed() {
   useLayoutEffect(() => {
     const list = listRef.current;
     setScrollMargin(list?.offsetTop ?? 0);
-    // The held-matches row above the list opens and closes: keep the list's offset right.
+    // The limit banner above the list comes and goes: keep the list's offset right.
     const above = list?.parentElement;
     if (!list || !above) return;
     const ro = new ResizeObserver(() => setScrollMargin(list.offsetTop));
@@ -233,7 +233,7 @@ function Feed() {
           />
         ) : (
           <div className={clsx("transition-opacity", feed.isPlaceholderData && "opacity-60")}>
-            {held && <HeldMatches count={held.count} items={held.items} dailyCap={me.limits.dailyJobCap ?? 5} onUpgrade={() => paywall.gate("daily_cap")} />}
+            {held && <LimitBanner dailyCap={me.limits.dailyJobCap ?? 5} onUpgrade={() => paywall.gate("apply_locked")} />}
             <div ref={listRef}>
             {matching && (
               <p className="mb-3 flex items-center justify-center gap-2 text-[13px] text-hint">
@@ -331,61 +331,25 @@ function DayLabel({ label, first }: { label: string; first: boolean }) {
 }
 
 /**
- * Today's matches over the free limit: one row instead of a wall of locked cards. Tapping it opens them all in a
- * sheet over the feed; closing it goes back to the feed.
+ * Days the free limit is hit: one quiet line above the feed (not dismissible, no card). The matches over the
+ * limit are in the list with an "Over today's limit" mark; only their apply button is locked.
  */
-function HeldMatches({ count, items, dailyCap, onUpgrade }: { count: number; items: JobCardDto[]; dailyCap: number; onUpgrade: () => void }) {
-  const [open, setOpen] = useState(false);
-  const title = `${count} ${count === 1 ? "job" : "jobs"} waiting for you`;
+function LimitBanner({ dailyCap, onUpgrade }: { dailyCap: number; onUpgrade: () => void }) {
   return (
-    <section className="mb-4 rounded-2xl border border-separator bg-surface">
+    <div className="mb-3 flex items-center gap-2 rounded-xl border border-separator-subtle bg-surface px-3 py-2">
+      <Lock className="size-3.5 shrink-0 text-hint" />
+      <p className="min-w-0 flex-1 truncate text-[13px] text-hint">You&apos;ve had today&apos;s {dailyCap} free alerts.</p>
       <button
         type="button"
         onClick={() => {
           haptic.select();
-          setOpen(true);
+          onUpgrade();
         }}
-        className="flex w-full items-center gap-3 p-4 text-left"
+        className="shrink-0 text-[13px] font-semibold text-accent-strong"
       >
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-separator-subtle bg-bg text-accent-strong">
-          <Clock className="size-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold">{title}</span>
-          <span className="block text-[13px] text-hint">You&apos;ve seen your {dailyCap} free jobs today. <span className="font-semibold text-text">Subscribe to see the rest now</span>, or wait until tomorrow.</span>
-        </span>
-        <ChevronRight className="size-5 shrink-0 text-hint" />
+        Apply to all
       </button>
-      <div className="px-4 pb-4">
-        <Button variant="accent" onClick={onUpgrade}>
-          See them now
-        </Button>
-      </div>
-      {open && (
-        <Sheet
-          title={title}
-          onClose={() => setOpen(false)}
-          footer={
-            <Button
-              variant="accent"
-              onClick={() => {
-                setOpen(false);
-                onUpgrade();
-              }}
-            >
-              Subscribe to see them now
-            </Button>
-          }
-        >
-          <p className="mb-3 text-[14px] text-hint">You&apos;ve seen your {dailyCap} free jobs today. <span className="font-semibold text-text">Subscribe to see the rest now</span>, or wait until tomorrow.</p>
-          <div className="flex flex-col gap-3 pb-2">
-            {items.map((job) => (
-              <JobCard key={job.id} job={job} />
-            ))}
-          </div>
-        </Sheet>
-      )}
-    </section>
+    </div>
   );
 }
 

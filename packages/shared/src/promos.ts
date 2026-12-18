@@ -86,17 +86,17 @@ export function packsPromo(prices: Record<CvPackId, number>): BotPhotoMessage {
 
 /**
  * Sent once, right after a free user's last full alert of the day (worker sender): they've reached the limit,
- * new matches today open in the app tomorrow (each still gets a short preview), and Pro sends everything.
+ * the next matches still come (in full, with the apply button locked), and subscribing lets them apply to all.
  */
 export function limitReachedPromo(dailyCap: number): BotPhotoMessage {
   return {
     image: `/og/msg/cap?cap=${dailyCap}`,
     caption: [
-      `<b>You've reached today's ${dailyCap} free jobs</b>`,
+      `<b>You've had today's ${dailyCap} free alerts</b>`,
       "",
-      "New matches after this open in the app tomorrow. You'll still get a short preview of each one here.",
+      "You'll still get your next matches here and can read them in full. Applying to them needs a subscription.",
       "",
-      "Subscribe to get every match in full, the moment it's posted.",
+      "Subscribe to apply to every match, the moment it's posted.",
     ].join("\n"),
     buttons: [[{ text: "Subscribe", path: "/app/plans" }]],
   };
@@ -135,7 +135,7 @@ export function renewPromo(plan: "pro" | "career", until: Date, lapsed: boolean)
  * Bump when the pictures change (a rename, a new look). Telegram keeps a picture it fetched by link (shares use
  * photo_url) under that exact link, so a new version tag in the link makes it fetch the new picture.
  */
-export const CARD_VERSION = "gursha3";
+export const CARD_VERSION = "gursha4";
 
 /** A picture link with the version tag, for anything Telegram fetches or we upload. */
 export function versionedCardUrl(pathOrUrl: string, base: string): string {

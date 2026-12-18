@@ -7,7 +7,7 @@ import { buildCard } from "./card";
 import { loadSettings } from "./matcher";
 import { loadTaxonomy } from "../pipeline/taxonomy";
 import { createHmac } from "node:crypto";
-import { effectivePlan, hiringCardPath, kindMatchPreview, limitReachedPromo, overLimitPreview, previewJobOf, resolveLimits, type PreviewLinks } from "@ethio/shared";
+import { DAILY_ALERT_MAX, effectivePlan, hiringCardPath, kindMatchPreview, limitReachedPromo, previewJobOf, resolveLimits, type PreviewLinks } from "@ethio/shared";
 import { toButtons } from "./promo";
 import { startOfDayEat } from "./schedule";
 
@@ -33,9 +33,13 @@ interface Claimed {
 }
 
 /**
- * Sends due Deliveries, one card each, right away. Plans with a daily cap
- * (free) get at most N full cards per Addis Ababa day; the rest get a short preview
- * (skipped/daily_cap, opens in the app tomorrow). Locked kinds of jobs get a picture preview (teased).
+ * Sends due Deliveries, one card each, right away. Plans with a daily cap (free), per Addis Ababa day:
+ *   the first N matches: the full card;
+ *   the next ones: the same card with the apply button locked ("Subscribe to apply"), status skipped/daily_cap
+ *   with the message id (the job stays locked for them in the app: readable, apply locked);
+ *   locked kinds of jobs (NGO, international…): a picture preview (teased);
+ * all of these together at most DAILY_ALERT_MAX messages a day. Past that, nothing is sent: rows stay
+ * skipped/daily_cap (or locked) with no message, and the evening roundup (digest.ts) lists them.
  * Rows are claimed with SKIP LOCKED so a restart never double-sends.
  */
 export class Sender {
@@ -127,9 +131,18 @@ export class Sender {
       // someone who signs up at night still gets their new alerts the next day.
       const limits = resolveLimits(effectivePlan(user, settings, now), settings);
       let budget = Infinity;
+      // Messages still allowed today (full alerts, locked alerts and NGO/international previews together).
+      let messages = Infinity;
       if (limits.dailyJobCap !== null) {
-        const sentToday = await prisma.delivery.count({ where: { userId, status: "sent", mode: { not: "backfill" }, sentAt: { gte: startOfDayEat(now) } } });
+        const dayStart = startOfDayEat(now);
+        const [sentToday, otherToday] = await Promise.all([
+          prisma.delivery.count({ where: { userId, status: "sent", mode: { not: "backfill" }, sentAt: { gte: dayStart } } }),
+          prisma.delivery.count({
+            where: { userId, sentAt: { gte: dayStart }, OR: [{ status: "teased" }, { status: "skipped", error: "daily_cap" }] },
+          }),
+        ]);
         budget = Math.max(0, limits.dailyJobCap - sentToday);
+        messages = Math.max(0, Math.max(DAILY_ALERT_MAX, limits.dailyJobCap) - sentToday - otherToday);
       }
       // Most urgent first, then newest, so a capped day keeps the best ones.
       const ordered = [...live].sort((a, b) => {
@@ -147,16 +160,26 @@ export class Sender {
       const alerts = rest.filter((d) => d.mode !== "backfill");
       const allowed = alerts.slice(0, Number.isFinite(budget) ? budget : alerts.length);
       const cards = [...catchUp, ...allowed];
-      // Over the daily limit: a short preview (no employer, no how to apply); the job opens in the app tomorrow.
+      // Over the daily limit: the card with the apply button locked, while today's messages last; the rest wait
+      // for the evening roundup. NGO/international previews share the same allowance (sent before these).
+      let left = messages - allowed.length;
+      const sentPreviews = Number.isFinite(left) ? previews.slice(0, Math.max(0, left)) : previews;
+      left -= sentPreviews.length;
       const over = alerts.slice(allowed.length);
+      const sentOver = Number.isFinite(left) ? over.slice(0, Math.max(0, left)) : over;
+      const quietOver = over.slice(sentOver.length);
+      const quietPreviews = previews.slice(sentPreviews.length);
       // This batch uses up the last of today's free alerts: say so once, with a picture and Subscribe.
       const reachesLimit = limits.dailyJobCap !== null && budget > 0 && alerts.length >= budget;
 
       try {
         for (const d of cards) await this.sendCard(user.telegramId, d, jobsById.get(d.jobId)!, sources, fieldNames);
         if (reachesLimit) await this.sendLimitReached(user.telegramId, limits.dailyJobCap ?? 5);
-        for (const d of previews) await this.sendKindPreview(user.telegramId, d, jobsById.get(d.jobId)!);
-        for (const d of over) await this.sendOverLimitPreview(user.telegramId, d, jobsById.get(d.jobId)!, limits.dailyJobCap ?? 5);
+        for (const d of sentPreviews) await this.sendKindPreview(user.telegramId, d, jobsById.get(d.jobId)!);
+        for (const d of sentOver) await this.sendCard(user.telegramId, d, jobsById.get(d.jobId)!, sources, fieldNames, limits.dailyJobCap ?? 5);
+        // Past today's messages: no message; listed in the evening roundup and kept in the feed.
+        await this.finish(quietOver.map((d) => d.id), "skipped", "daily_cap");
+        if (quietPreviews.length) await prisma.delivery.updateMany({ where: { id: { in: quietPreviews.map((d) => d.id) } }, data: { status: "locked" } });
       } catch (err) {
         if (err instanceof BotBlockedError) {
           await prisma.user.update({ where: { id: userId }, data: { botBlockedAt: new Date() } });
@@ -182,7 +205,10 @@ export class Sender {
     job: NonNullable<Awaited<ReturnType<typeof prisma.job.findUnique>>>,
     sources: Map<string, string>,
     fieldNames: Map<string, string>,
+    /** Over today's free limit: send it with the apply button locked (recorded skipped/daily_cap). */
+    lockedCap?: number,
   ) {
+    const locked = lockedCap !== undefined;
     const card = buildCard(job, {
       sourceTitle: sources.get(job.primarySourceId) ?? "Telegram",
       deliveryId: delivery.id,
@@ -191,12 +217,18 @@ export class Sender {
       publicApiUrl: env().PUBLIC_API_URL,
       // Under a picture the text is a caption (Telegram allows 1024 characters).
       maxChars: hiringImage(job) ? 1000 : undefined,
+      locked: locked ? { dailyCap: lockedCap } : undefined,
     });
     const image = hiringImage(job);
     const messageId = image
       ? await sendPhoto(chatId, image, card.text, { buttons: card.buttons })
       : await sendMessage(chatId, card.text, { buttons: card.buttons });
-    await prisma.delivery.update({ where: { id: delivery.id }, data: { status: "sent", sentAt: new Date(), tgMessageId: BigInt(messageId) } });
+    await prisma.delivery.update({
+      where: { id: delivery.id },
+      data: locked
+        ? { status: "skipped", error: "daily_cap", sentAt: new Date(), tgMessageId: BigInt(messageId) }
+        : { status: "sent", sentAt: new Date(), tgMessageId: BigInt(messageId) },
+    });
     await new Promise((r) => setTimeout(r, PER_CHAT_GAP_MS));
   }
 
@@ -208,18 +240,7 @@ export class Sender {
     await new Promise((r) => setTimeout(r, PER_CHAT_GAP_MS));
   }
 
-  /** Over today's free limit: a text preview. Recorded as skipped/daily_cap (the feed's "opens tomorrow"), with the message id. */
-  private async sendOverLimitPreview(chatId: bigint, delivery: Claimed, job: Job, dailyCap: number) {
-    const msg = overLimitPreview(previewJobOf(job), dailyCap, previewLinks());
-    const messageId = await sendMessage(chatId, msg.text, { buttons: msg.buttons });
-    await prisma.delivery.update({
-      where: { id: delivery.id },
-      data: { status: "skipped", error: "daily_cap", sentAt: new Date(), tgMessageId: BigInt(messageId) },
-    });
-    await new Promise((r) => setTimeout(r, PER_CHAT_GAP_MS));
-  }
-
-  /** "You've reached today's 5 free jobs": the rest open in the app tomorrow; Subscribe. */
+  /** "You've had today's 5 free alerts": the next matches come with the apply button locked; Subscribe. */
   private async sendLimitReached(chatId: bigint, dailyCap: number) {
     const m = limitReachedPromo(dailyCap);
     const base = env().WEB_APP_URL.startsWith("https://") ? env().WEB_APP_URL : null;

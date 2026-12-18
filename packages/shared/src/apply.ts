@@ -81,3 +81,49 @@ export function applyRoute(job: ApplyFields & { applyPhone: string | null }): Ap
   if (job.applyMethod === "phone" && job.applyPhone) return { kind: "phone", phone: job.applyPhone };
   return { kind: "source" };
 }
+
+export type ApplyKind = ApplyRoute["kind"];
+
+/**
+ * The locked apply button on a match over today's free limit (job page and bot card): says what subscribing
+ * reveals, by how the job is applied to.
+ */
+export function lockedApplyLabel(kind: ApplyKind): string {
+  switch (kind) {
+    case "link":
+      return "Subscribe to apply";
+    case "email":
+      return "Subscribe to see the email";
+    case "phone":
+      return "Subscribe to see the number";
+    default:
+      return "Subscribe to see the source";
+  }
+}
+
+const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const URL_RE = /\b(?:https?:\/\/|www\.)\S+|\b(?:t|telegram)\.me\/\S+/gi;
+const HANDLE_RE = /(^|[\s(])@[A-Za-z]\w{3,}/g;
+// 9–15 digits with spaces, dots, dashes or brackets between them: phone numbers, not years ("2015-2024") or pay ("10,000").
+const PHONE_RE = /(?:\+|\()?\d[\d\s().-]{7,}\d/g;
+const HIDDEN = "[hidden]";
+
+/** True when the text holds an email, link, Telegram handle or phone number. */
+export function hasContact(text: string): boolean {
+  return redactContacts(text) !== text;
+}
+
+/**
+ * Removes how to reach the employer from job text shown on a locked match (over today's free limit): emails,
+ * links, Telegram handles and phone numbers become "[hidden]". Pure; unit-tested.
+ */
+export function redactContacts(text: string): string {
+  return text
+    .replace(EMAIL_RE, HIDDEN)
+    .replace(URL_RE, HIDDEN)
+    .replace(HANDLE_RE, (_m, lead: string) => `${lead}${HIDDEN}`)
+    .replace(PHONE_RE, (m) => {
+      const digits = m.replace(/\D/g, "").length;
+      return digits >= 9 && digits <= 15 ? HIDDEN : m;
+    });
+}

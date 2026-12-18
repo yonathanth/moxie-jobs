@@ -50,7 +50,7 @@ import { Button, ErrorText, IconTile, ModalActions } from "./ui";
  * allows more (just the normal max).
  */
 
-export type PaywallReason = "professions" | "categories" | "fields" | "locations" | "premium_job" | "daily_cap" | "cv_ai" | "cvs" | "renew" | "welcome";
+export type PaywallReason = "professions" | "categories" | "fields" | "locations" | "premium_job" | "daily_cap" | "apply_locked" | "cv_ai" | "cvs" | "renew" | "welcome";
 type Period = (typeof SOLD_PERIODS)[number];
 
 const LIMIT_KEY: Partial<Record<PaywallReason, keyof PlanLimits>> = {
@@ -92,7 +92,12 @@ const COPY: Record<PaywallReason, { icon: LucideIcon; title: string; body: (cur:
   daily_cap: {
     icon: InfinityIcon,
     title: "Go unlimited",
-    body: (cur) => `The free plan sends ${cur.dailyJobCap ?? 5} jobs a day in full. Jobs over the limit open free the next day; Pro and Career send every match instantly, with no limit.`,
+    body: (cur) => `The free plan lets you apply to ${cur.dailyJobCap ?? 5} matches a day. Pro and Career send every match instantly and let you apply to all of them.`,
+  },
+  apply_locked: {
+    icon: InfinityIcon,
+    title: "Apply to every match",
+    body: (cur) => `This match came after today's ${cur.dailyJobCap ?? 5} free alerts. Subscribe to apply to it, and to every match from now on, the moment it's posted.`,
   },
   cv_ai: {
     icon: FileText,
@@ -132,7 +137,7 @@ function plansFor(reason: PaywallReason, me: MeDto, limitsOf: (p: PaidPlan) => P
   return PAID_PLANS.filter((p) => {
     const next = limitsOf(p);
     if (reason === "premium_job") return next.premiumJobs && !me.limits.premiumJobs;
-    if (reason === "daily_cap") return next.dailyJobCap === null && me.limits.dailyJobCap !== null;
+    if (reason === "daily_cap" || reason === "apply_locked") return next.dailyJobCap === null && me.limits.dailyJobCap !== null;
     if (reason === "renew") return p === me.plan;
     if (reason === "cv_ai" || reason === "welcome") return me.effectivePlan === "free";
     if (reason === "cvs") return moreCvs(next.cvNewPerMonth, me.limits.cvNewPerMonth) || moreCvs(next.cvTailorPerMonth, me.limits.cvTailorPerMonth);

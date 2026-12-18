@@ -46,10 +46,11 @@ const DAY_MS = 24 * 3_600_000;
 export function JobCard({ job, from }: { job: JobCardDto; from?: string }) {
   const paywall = usePaywall();
   const href = `/app/jobs/${job.id}${from ? `?from=${encodeURIComponent(from)}` : ""}`;
-  // Kinds of jobs the plan lacks open the paywall; matches over today's limit open their page (which explains).
+  // Kinds of jobs the plan lacks show a teaser; matches over the free limit read like any job, with a quiet mark
+  // (their page locks only the apply button).
   const premiumLock = job.lockReason === "premium" || (job.locked && job.lockReason == null);
   const held = job.lockReason === "daily_limit";
-  const fresh = !job.locked && Date.now() - new Date(job.firstSeenAt).getTime() < DAY_MS;
+  const fresh = (!job.locked || held) && Date.now() - new Date(job.firstSeenAt).getTime() < DAY_MS;
 
   const top = (
     <div className="p-4 pb-3">
@@ -57,10 +58,10 @@ export function JobCard({ job, from }: { job: JobCardDto; from?: string }) {
         <span
           className={clsx(
             "grid size-10 shrink-0 place-items-center rounded-xl border",
-            premiumLock ? "border-accent-border bg-surface text-accent-strong" : held ? "border-separator bg-neutral-50 text-hint" : "border-separator bg-neutral-50 text-accent-strong/80",
+            premiumLock ? "border-accent-border bg-surface text-accent-strong" : "border-separator bg-neutral-50 text-accent-strong/80",
           )}
         >
-          {premiumLock ? <Lock className="size-[18px]" /> : held ? <Clock className="size-[18px]" /> : <CategoryIcon id={job.functionId ?? "other"} className="size-[18px]" />}
+          {premiumLock ? <Lock className="size-[18px]" /> : <CategoryIcon id={job.functionId ?? "other"} className="size-[18px]" />}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
@@ -70,8 +71,8 @@ export function JobCard({ job, from }: { job: JobCardDto; from?: string }) {
                 <Lock className="size-3" />
                 Pro
               </Badge>
-            ) : held || job.match === "waiting" ? (
-              <Badge tone="neutral">Opens tomorrow</Badge>
+            ) : held ? (
+              <Badge tone="neutral">Over today&apos;s limit</Badge>
             ) : fresh ? (
               <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-strong">
                 <span className="size-1.5 rounded-full bg-accent" />
@@ -80,9 +81,7 @@ export function JobCard({ job, from }: { job: JobCardDto; from?: string }) {
             ) : null}
           </div>
           <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[13px] text-hint">
-            {held ? (
-              <span className="truncate">Over today&apos;s free limit: opens tomorrow, or subscribe</span>
-            ) : premiumLock ? (
+            {premiumLock ? (
               <>
                 <Building2 className="size-3.5 shrink-0" />
                 <span className="truncate">{job.employerLabel ?? "NGO or international employer"}: subscribe to see details</span>
@@ -93,7 +92,7 @@ export function JobCard({ job, from }: { job: JobCardDto; from?: string }) {
           </p>
         </div>
       </div>
-      {!job.locked && job.summary && <p className="mt-2.5 line-clamp-2 text-[13px] leading-relaxed text-text/80">{job.summary}</p>}
+      {(!job.locked || held) && job.summary && <p className="mt-2.5 line-clamp-2 text-[13px] leading-relaxed text-text/80">{job.summary}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         {job.location && (
           <span className="inline-flex items-center gap-1 text-[12px] text-hint">

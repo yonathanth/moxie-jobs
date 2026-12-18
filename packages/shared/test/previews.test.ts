@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hiringCardPath, hirerPhrase, jobKindLabel, kindMatchPreview, missedDigest, overLimitPreview, previewSentence, startOfDayEat } from "../src/previews";
+import { hiringCardPath, hirerPhrase, jobKindLabel, kindMatchPreview, missedDigest, previewSentence, startOfDayEat } from "../src/previews";
 
 const links = { app: "https://jobs.example.app", bot: "https://t.me/gurshajobsbot" };
 const job = {
@@ -34,22 +34,6 @@ describe("previews", () => {
     expect(previewSentence({ ...job, hirer: "An NGO", jobType: null, workMode: null, brief: null, title: "Accountant" })).toBe("An NGO is looking for an Accountant.");
   });
 
-  it("over-limit preview: title, sentence, facts, each with a blank line between; one link and one button", () => {
-    const p = overLimitPreview(job, 5, links);
-    expect(p.text.split("\n")).toEqual([
-      "<b>New match: Junior Software Engineer</b>",
-      "",
-      "A company is hiring a part-time remote Junior Software Engineer to design, develop and maintain web-based applications and internal tools.",
-      "",
-      "Addis Ababa · apply by 5 Dec · Salary: 25,000 Br",
-      "",
-      "You've reached your 5 free jobs for today.",
-      proLink,
-    ]);
-    expect(p.text.match(/<a /g)).toHaveLength(1);
-    expect(p.buttons).toEqual(proButton);
-  });
-
   it("NGO and other kinds: the specific kind is for subscribers; never says premium", () => {
     const p = kindMatchPreview({ ...job, hirer: "An embassy", employerType: "embassy", isOverseas: false }, links);
     expect(p.caption.split("\n")[0]).toBe("<b>An embassy</b> is hiring: Junior Software Engineer");
@@ -61,16 +45,16 @@ describe("previews", () => {
   });
 
   it("leaves out the facts line when nothing is known, and works without links (local dev)", () => {
-    const p = overLimitPreview({ id: "j2", title: "Driver", hirer: "A company", location: null, deadline: null }, 5, { app: null, bot: null });
-    expect(p.text.split("\n").slice(0, 4)).toEqual(["<b>New match: Driver</b>", "", "A company is looking for a Driver.", ""]);
-    expect(p.text).not.toContain("<a ");
+    const p = kindMatchPreview({ id: "j2", title: "Driver", hirer: "An NGO", location: null, deadline: null, employerType: "ngo", isOverseas: false }, { app: null, bot: null });
+    expect(p.caption.split("\n").slice(0, 4)).toEqual(["<b>An NGO</b> is hiring: Driver", "", "An NGO is looking for a Driver.", ""]);
+    expect(p.caption).not.toContain("<a ");
     expect(p.buttons).toEqual([]);
   });
 
-  it("missed digest: at most 10, the rest counted, under the caption limit", () => {
+  it("evening roundup: at most 10, the rest counted, under the caption limit", () => {
     const many = Array.from({ length: 14 }, (_, i) => ({ title: `Very long job title number ${i} for a senior role in finance and admin`, who: "Some International Organisation" }));
     const d = missedDigest(many, 14, 5, links)!;
-    expect(d.caption).toContain("<b>You missed 14 matching jobs yesterday</b>");
+    expect(d.caption).toContain("<b>14 more matching jobs today</b>");
     expect(d.caption.replace(/<[^>]+>/g, "").length).toBeLessThanOrEqual(1000);
     expect(d.caption).toMatch(/…and \d+ more\./);
     expect(d.caption).toContain("not just 5 a day");

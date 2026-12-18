@@ -151,8 +151,8 @@ function TodayCard({ me }: { me: MeDto }) {
             <p className="text-[13px] text-hint">
               {reached
                 ? waiting > 0
-                  ? `${waiting} more ${waiting === 1 ? "job is" : "jobs are"} waiting in your feed`
-                  : "New matches wait in your feed until tomorrow"
+                  ? `${waiting} more ${waiting === 1 ? "match" : "matches"} today: read them, subscribe to apply`
+                  : "New matches still come. Subscribe to apply to them"
                 : `${me.stats.sentThisWeek} this week · open your feed`}
             </p>
           </div>
