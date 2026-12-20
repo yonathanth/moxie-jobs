@@ -1,4 +1,4 @@
-import { effectivePlan, isPremiumJob, jobKindLabel, missedDigest, MISSED_DIGEST_MAX, resolveLimits } from "@ethio/shared";
+import { effectivePlan, jobKindLabel, missedDigest, MISSED_DIGEST_MAX, resolveLimits } from "@ethio/shared";
 import { prisma } from "../db";
 import { log } from "../log";
 import { BotBlockedError, ChatNotFoundError, sendPhoto } from "./bot-api";
@@ -74,7 +74,7 @@ export class MissedDigest {
         jobs.sort((a, b) => (a.deadline?.getTime() ?? Infinity) - (b.deadline?.getTime() ?? Infinity));
         const items = jobs.slice(0, MISSED_DIGEST_MAX).map((j) => ({
           title: j.title,
-          who: isPremiumJob(j) && !limits.premiumJobs ? (jobKindLabel(j) ?? null) : j.company,
+          who: j.company ?? jobKindLabel(j) ?? null,
         }));
         const msg = missedDigest(items, jobs.length, limits.dailyJobCap, links);
         if (!msg) continue;

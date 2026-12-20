@@ -54,7 +54,7 @@ describe("locked alert card (over today's free limit)", () => {
     expect(card.text).not.toContain("hr@abc.et");
     expect(card.text).not.toContain("via Ethiojobs");
     expect(card.text).toContain("Over today's 5 free alerts");
-    expect(card.buttons[0]!.map((b) => b.text)).toEqual(["Subscribe to see the email", "See details"]);
+    expect(card.buttons.map((row) => row.map((b) => b.text))).toEqual([["Subscribe to see the email"], ["See details"]]);
     expect(card.buttons[0]![0]!.web_app!.url).toBe("https://app.example/app/jobs/j1?from=alert&subscribe=1");
   });
 

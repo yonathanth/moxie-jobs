@@ -189,7 +189,7 @@ export function sharedJob(job: { id: string; title: string; company: string | nu
   };
 }
 
-/** Caption of a shared job (the photo message sent from the Mini App's Share). Premium jobs pass the employer kind as `who`, never the name. */
+/** Caption of a shared job (the photo message sent from the Mini App's Share). `who` is the employer's name, or its kind when unnamed. */
 export function jobShareCaption(job: { title: string; who: string | null; location: string | null; deadline: Date | null }, botUrl: string): string {
   const lines = [`<b>${escapeHtml(job.title)}</b>`];
   if (job.who) lines.push(escapeHtml(job.who));

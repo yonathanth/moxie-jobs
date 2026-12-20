@@ -16,7 +16,6 @@ import {
   previewJobOf,
   versionedCardUrl,
   employerLabel,
-  isPremiumJob,
   limitReachedPromo,
   packsPromo,
   renewPromo,
@@ -376,8 +375,8 @@ export class BotService implements OnApplicationBootstrap, OnModuleDestroy {
         });
         if (job && job.status !== "hidden" && job.status !== "review") {
           const closed = job.status === "expired" || (job.deadline !== null && job.deadline <= new Date());
-          // Premium jobs (NGO, UN, embassy, abroad) show the kind of employer, never the name: Pro unlocks it in the app.
-          const who = isPremiumJob(job) ? (employerLabel(job.employerType) ?? (job.isOverseas ? "Abroad" : null)) : job.company;
+          // The employer's name, or its kind when the post names no one.
+          const who = job.company ?? employerLabel(job.employerType) ?? (job.isOverseas ? "Abroad" : null);
           await this.sendPhoto(ctx.chat.id, MOMENT_IMAGES.job(job.id), M.sharedJob({ id: job.id, title: job.title, company: who, closed }, url(), !!existing?.onboardedAt));
           return;
         }

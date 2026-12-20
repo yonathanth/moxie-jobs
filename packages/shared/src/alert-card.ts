@@ -9,7 +9,7 @@ import { deadlineText, educationText, employerLabel, experienceText, genderText,
  *   [ See details ] [ More jobs ]   the job's page (?from=alert records Delivery.clickedAt) / the For you feed
  * On http (local dev) they fall back to callbacks the bot answers.
  * Locked (a free match over today's limit, `locked`): the same card without the source, contacts hidden in the
- * summary, a line saying why, and [ Subscribe to apply | see the email | … ] [ See details ].
+ * summary, a line saying why, and [ Subscribe to apply | see the email | … ] with [ See details ] on the row below.
  */
 
 export interface CardJob extends JobFacts, ApplyFields {
@@ -107,8 +107,9 @@ export function buildCard(
   if (opts.locked) {
     // Never the "See details" callback here: the bot's reply to it says how to apply.
     const label = lockedApplyLabel(applyRoute(job).kind);
-    const row: InlineButton[] = app ? [{ ...details("&subscribe=1"), text: label }, details()] : [{ text: "More jobs", callback_data: MORE_JOBS_CALLBACK }];
-    return { text: lines.join("\n"), buttons: [row] };
+    // One button per row: the long Subscribe label gets cut off beside See details.
+    const rows: InlineButton[][] = app ? [[{ ...details("&subscribe=1"), text: label }], [details()]] : [[{ text: "More jobs", callback_data: MORE_JOBS_CALLBACK }]];
+    return { text: lines.join("\n"), buttons: rows };
   }
   const row: InlineButton[] = app
     ? [details(), { text: "More jobs", web_app: { url: `${app}/app/jobs?scope=for_you` } }]

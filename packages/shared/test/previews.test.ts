@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hiringCardPath, hirerPhrase, jobKindLabel, kindMatchPreview, missedDigest, previewSentence, startOfDayEat } from "../src/previews";
+import { hiringCardPath, hirerName, hirerPhrase, jobKindLabel, kindMatchPreview, missedDigest, previewSentence, startOfDayEat } from "../src/previews";
 
 const links = { app: "https://jobs.example.app", bot: "https://t.me/gurshajobsbot" };
 const job = {
@@ -14,7 +14,7 @@ const job = {
   salary: "25,000 Br",
 };
 const proButton = [[{ text: "Subscribe to see details", web_app: { url: "https://jobs.example.app/app/jobs/j1?subscribe=1" } }]];
-const proLink = `<b><a href="https://t.me/gurshajobsbot?startapp=pay_j1">Subscribe</a></b> to see who's hiring and apply.`;
+const proLink = `<b><a href="https://t.me/gurshajobsbot?startapp=pay_j1">Subscribe</a></b> to see the full job and apply.`;
 
 describe("previews", () => {
   it("names who is hiring without naming them, one kind at a time", () => {
@@ -23,6 +23,8 @@ describe("previews", () => {
     expect(hirerPhrase({ employerType: "embassy", isOverseas: false })).toBe("An embassy");
     expect(hirerPhrase({ employerType: "local_private", isOverseas: true, country: "Qatar" })).toBe("An employer in Qatar");
     expect(hirerPhrase({ employerType: "local_private", isOverseas: false })).toBe("A company");
+    expect(hirerName({ company: " UNICEF ", employerType: "international_org", isOverseas: false })).toBe("UNICEF");
+    expect(hirerName({ company: null, employerType: "ngo", isOverseas: false })).toBe("An NGO");
     expect(jobKindLabel({ employerType: "embassy", isOverseas: false })).toBe("embassy job");
     expect(jobKindLabel({ employerType: "local_private", isOverseas: false })).toBeNull();
   });

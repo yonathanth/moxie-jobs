@@ -15,7 +15,7 @@ import {
   type EmployerFilter,
   type JobCardDto,
   type PublicJobDto,
-  hirerPhrase,
+  hirerName,
   hasContact,
   redactContacts,
 } from "@ethio/shared";
@@ -49,7 +49,7 @@ export function toCard(job: Job, ctx: CardContext): JobCardDto {
     functionId: job.functionId,
     employerType: job.employerType,
     employerLabel: employerLabel(job.employerType) ?? (job.isOverseas ? "Abroad" : null),
-    hirer: hirerPhrase(job),
+    hirer: hirerName(job),
     location: locationText(job),
     deadline: job.deadline?.toISOString() ?? null,
     firstSeenAt: job.firstSeenAt.toISOString(),
@@ -78,10 +78,10 @@ export function toCard(job: Job, ctx: CardContext): JobCardDto {
     };
   }
   if (locked) {
-    // Teaser only: enough to want it, not enough to apply without upgrading.
+    // Teaser only: who is hiring and what, not enough to apply without upgrading.
     return {
       ...base,
-      company: null,
+      company: job.company,
       experience: null,
       education: null,
       jobType: null,
@@ -131,15 +131,15 @@ export function teaserOf(summary: string, max = 220): string {
   return cut.slice(0, cut.lastIndexOf(" ")).replace(/[,;:]$/, "") + "…";
 }
 
-/** A shared job link (public). Premium jobs show only what a locked card shows. Never includes how to apply. */
+/** A shared job link (public). Premium jobs show only what a locked card shows (the employer included). Never includes how to apply. */
 export function toPublic(job: Job, now = new Date()): PublicJobDto {
   const premium = isPremiumJob(job);
   return {
     id: job.id,
     title: job.title,
-    company: premium ? null : job.company,
+    company: job.company,
     employerLabel: employerLabel(job.employerType) ?? (job.isOverseas ? "Abroad" : null),
-    hirer: hirerPhrase(job),
+    hirer: hirerName(job),
     location: locationText(job),
     jobType: jobTypeText(job.employmentType, job.positions),
     experience: premium ? null : experienceText(job.experienceMin, job.experienceMax),

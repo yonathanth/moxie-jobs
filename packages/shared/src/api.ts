@@ -257,7 +257,7 @@ export interface PublicJobDto {
   title: string;
   company: string | null;
   employerLabel: string | null;
-  /** Who is hiring, by kind only: "An NGO", "An international company" (`hirerPhrase`). */
+  /** Who is hiring: the employer's name, or "An NGO", "An international company" when unnamed (`hirerName`). */
   hirer: string;
   location: string | null;
   jobType: string | null;

@@ -72,12 +72,13 @@ describe("toCard", () => {
     });
   });
 
-  it("redacts premium jobs for free users: no company, summary or way to apply", () => {
+  it("redacts premium jobs for free users: names the employer, but no summary or way to apply", () => {
     const c = toCard(job(), { ...ctx, premiumJobs: false });
     expect(c.locked).toBe(true);
     expect(c.title).toBe("Program Officer");
     expect(c.employerLabel).toBe("NGO");
-    expect(c.company).toBeNull();
+    expect(c.company).toBe("Save the Children");
+    expect(c.hirer).toBe("Save the Children");
     expect(c.summary).toBeNull();
     expect(c.apply).toBeNull();
     expect(c.sourceUrl).toBeNull();
@@ -182,7 +183,7 @@ describe("saved and shared jobs", () => {
     expect(JSON.stringify(local)).not.toContain("jobs@stc.org");
 
     const premium = toPublic(job(), new Date("2026-11-23T00:00:00Z"));
-    expect(premium).toMatchObject({ company: null, teaser: null, skills: [], salary: null });
+    expect(premium).toMatchObject({ company: "Save the Children", hirer: "Save the Children", teaser: null, skills: [], salary: null });
 
     expect(toPublic(job(), new Date("2026-12-05T00:00:00Z")).closed).toBe(true);
     expect(toPublic(job({ status: "expired", deadline: null })).closed).toBe(true);

@@ -254,14 +254,14 @@ export class JobsService {
     return { saved: false };
   }
 
-  /** A photo message for the Mini App's Share (Telegram's chat picker). Premium jobs never name the employer. */
+  /** A photo message for the Mini App's Share (Telegram's chat picker). */
   async prepareShare(user: User, id: string): Promise<{ id: string }> {
     const job = await this.prisma.job.findUnique({ where: { id } });
     if (!job || job.status === "hidden" || job.status === "review") throw new NotFoundException("Job not found");
     const kind = employerLabel(job.employerType) ?? (job.isOverseas ? "Abroad" : null);
     const caption = jobShareCaption({
       title: job.title,
-      who: isPremiumJob(job) ? kind : (job.company ?? kind),
+      who: job.company ?? kind,
       location: locationText(job),
       deadline: job.deadline,
     }, `https://t.me/${this.env.TELEGRAM_BOT_USERNAME}`);

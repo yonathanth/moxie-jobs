@@ -141,7 +141,7 @@ function JobView({ job, wantsCv }: { job: JobCardDto; wantsCv: boolean }) {
             <div>
               <p className="text-[15px] font-semibold">This job comes with Pro</p>
               <p className="mt-1 text-[13px] text-hint">
-                NGO, UN, AU, embassy, international company and overseas jobs, with the employer, requirements and how to apply.
+                NGO, UN, AU, embassy, international company and overseas jobs, with the full details, requirements and how to apply.
               </p>
             </div>
           </div>

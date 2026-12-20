@@ -84,7 +84,7 @@ export function JobCard({ job, from }: { job: JobCardDto; from?: string }) {
             {premiumLock ? (
               <>
                 <Building2 className="size-3.5 shrink-0" />
-                <span className="truncate">{job.employerLabel ?? "NGO or international employer"}: subscribe to see details</span>
+                <span className="truncate">{[job.company, job.employerLabel].filter(Boolean).join(" · ") || "NGO or international employer"}</span>
               </>
             ) : (
               <span className="truncate">{[job.company, job.employerLabel].filter(Boolean).join(" · ") || "Employer not stated"}</span>

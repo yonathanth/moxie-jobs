@@ -9,7 +9,7 @@ import { isUnpaidJob, locationText, salaryText, type JobFacts } from "./jobs";
  *                            ending "NGO jobs are for subscribers." (the specific kind), one link and one button
  *   every evening          → today's matches past the day's alert maximum (at most 10, title and employer) + See jobs / Subscribe
  * (Matches over the daily limit go out as the normal alert card with the apply button locked: `buildCard` `locked`.)
- * Never the employer's name, requirements, experience, education or how to apply. Never says "premium" to people.
+ * The employer is named (decided 2026-12-20); never requirements, experience, education or how to apply. Never says "premium" to people.
  * The link in the text is a t.me deep link that opens the Mini App, so it works even where buttons don't show.
  */
 
@@ -85,15 +85,20 @@ export function hirerPhrase(job: { employerType: string | null; isOverseas: bool
   }
 }
 
+/** Who is hiring, by name when the post gives one ("UNICEF"), else by kind ("An NGO"). Shown on every plan. */
+export function hirerName(job: { company?: string | null; employerType: string | null; isOverseas: boolean; country?: string | null }): string {
+  return job.company?.trim() || hirerPhrase(job);
+}
+
 const startApp = (l: PreviewLinks, param: string) => (l.bot ? `${l.bot}?startapp=${param}` : null);
 const link = (href: string | null, text: string) => (href ? `<a href="${href}">${text}</a>` : text);
 const appButton = (l: PreviewLinks, text: string, path: string): InlineButton[] => (l.app ? [{ text, web_app: { url: `${l.app.replace(/\/$/, "")}${path}` } }] : []);
 
-/** What a preview may show: never the employer's name, requirements or how to apply. */
+/** What a preview may show: the employer, never requirements or how to apply. */
 export interface PreviewJob {
   id: string;
   title: string;
-  /** "An NGO", "A company" (`hirerPhrase`). */
+  /** The employer's name, or "An NGO", "A company" when the post doesn't name one (`hirerName`). */
   hirer: string;
   /** "part-time", "contract"… (full-time too) when stated. */
   jobType?: string | null;
@@ -112,7 +117,7 @@ export function previewJobOf(job: JobFacts & { id: string; roleBrief?: string | 
   return {
     id: job.id,
     title: job.title,
-    hirer: hirerPhrase(job),
+    hirer: hirerName(job),
     jobType: job.employmentType ? employmentLabel.get(job.employmentType)?.toLowerCase() ?? null : null,
     workMode: job.workMode === "remote" || job.workMode === "hybrid" ? job.workMode : null,
     brief: job.roleBrief ?? null,
@@ -152,7 +157,7 @@ function body(job: PreviewJob, ending: string[], byHirer = false): string {
  * Subscribe opens THAT job with the paywall already open (reason premium_job / daily_cap), and after paying they land
  * on it unlocked: /app/jobs/<id>?subscribe=1, or the startapp link pay_<id> (routed by `startRoute`).
  */
-const proLine = (l: PreviewLinks, jobId: string) => `<b>${link(startApp(l, `pay_${jobId}`), "Subscribe")}</b> to see who's hiring and apply.`;
+const proLine = (l: PreviewLinks, jobId: string) => `<b>${link(startApp(l, `pay_${jobId}`), "Subscribe")}</b> to see the full job and apply.`;
 const proButton = (l: PreviewLinks, jobId: string): InlineButton[][] => {
   const row = appButton(l, "Subscribe to see details", `/app/jobs/${jobId}?subscribe=1`);
   return row.length ? [row] : [];
@@ -185,7 +190,7 @@ export function hiringCardPath(
 
 export interface MissedJob {
   title: string;
-  /** Company name, or the kind of employer when the plan hides the name. */
+  /** Company name, or the kind of employer when the post names no one. */
   who: string | null;
 }
 

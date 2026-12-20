@@ -13,7 +13,7 @@ type ShareableJob = Pick<JobCardDto, "id" | "title" | "company" | "employerLabel
 /** The message that goes with the link: what the job is, then why to open it. */
 export function jobShareText(job: Omit<ShareableJob, "id">): string {
   // Premium jobs (NGO, UN, embassy, abroad) never name the employer outside the app: that's what Pro pays for.
-  const who = job.premium ? job.employerLabel : (job.company ?? job.employerLabel);
+  const who = job.company ?? job.employerLabel;
   const lines = [`${job.title}${who ? ` at ${who}` : ""}`];
   const meta = [job.location, job.deadline ? `apply by ${new Date(job.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : null].filter(Boolean);
   if (meta.length) lines.push(meta.join(" · "));

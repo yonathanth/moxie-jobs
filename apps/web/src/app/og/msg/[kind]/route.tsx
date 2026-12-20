@@ -157,7 +157,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
       );
     }
 
-    // A kind of job the free plan lacks: "An NGO is hiring:" + the title, never the employer's name.
+    // A kind of job the free plan lacks: "UNICEF is hiring:" + the title ("An NGO" when the post names no one).
     case "premium": {
       const job = await getPublicJob(q.get("job") ?? "");
       return cardResponse(
@@ -168,7 +168,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- next/og */}
                 <img src={ICONS.lock()} width={26} height={26} alt="" />
-                Subscribe to see the employer and how to apply
+                Subscribe to see the requirements and how to apply
               </div>
             ),
             cta: "Subscribe to see details",
