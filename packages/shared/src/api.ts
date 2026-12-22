@@ -711,22 +711,44 @@ export interface WinbackCatchUpDto {
   exampleImage: string | null;
 }
 
-/* ---------- Feedback (star ratings) ---------- */
+/* ---------- Feedback (star ratings and questions with choices) ---------- */
 
-/** The rating pop-up a user should see now (GET /me/feedback), or null. */
+export const FEEDBACK_KINDS = ["choice", "stars"] as const;
+export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
+
+export interface FeedbackOption {
+  id: string;
+  label: string;
+}
+
+/** The choice id of "Other"; what they typed goes in the comment. */
+export const FEEDBACK_OTHER = "other";
+export const FEEDBACK_OPTIONS_MIN = 2;
+export const FEEDBACK_OPTIONS_MAX = 10;
+export const FEEDBACK_OPTION_CHARS = 60;
+
+/** The feedback pop-up a user should see now (GET /me/feedback), or null. */
 export interface FeedbackPromptDto {
   id: string;
+  kind: FeedbackKind;
   question: string;
+  /** choice only, "Other" included when the round offers it. */
+  options: FeedbackOption[];
+  /** False = no close button: they answer to continue. */
+  allowClose: boolean;
 }
 
-export interface FeedbackAnswer {
-  stars: 1 | 2 | 3 | 4 | 5;
-  comment?: string;
-}
+/** Stars for a rating, an option's id for a question with choices. */
+export type FeedbackAnswer = { stars: 1 | 2 | 3 | 4 | 5; comment?: string } | { choice: string; comment?: string };
 
-/** Admin → Feedback: one rating round and its numbers. */
+/** Admin → Feedback: one round and its numbers. */
 export interface AdminFeedbackRound {
   id: string;
+  kind: FeedbackKind;
+  /** choice only, without "Other". */
+  options: FeedbackOption[];
+  allowOther: boolean;
+  allowClose: boolean;
   question: string;
   audience: (typeof FEEDBACK_AUDIENCES)[number];
   status: "active" | "stopped";
@@ -735,7 +757,7 @@ export interface AdminFeedbackRound {
   /** People who saw the pop-up at least once. */
   shown: number;
   answered: number;
-  /** Tapped "Not now" and haven't answered. */
+  /** Closed it and haven't answered. */
   skipped: number;
   average: number | null;
 }
@@ -743,10 +765,13 @@ export interface AdminFeedbackRound {
 export interface AdminFeedbackDetail extends AdminFeedbackRound {
   /** How many gave each number of stars (index 0 = 1 star). */
   stars: [number, number, number, number, number];
+  /** choice only: how many picked each option, in the order shown ("Other" last). */
+  choices: (FeedbackOption & { count: number })[];
   /** Answers, newest first. */
   responses: {
     id: string;
-    stars: number;
+    stars: number | null;
+    choice: string | null;
     comment: string | null;
     answeredAt: string;
     user: { id: string; name: string; username: string | null; plan: Plan; joinedAt: string };
@@ -754,13 +779,27 @@ export interface AdminFeedbackDetail extends AdminFeedbackRound {
 }
 
 export interface AdminFeedbackCreate {
+  kind: FeedbackKind;
   question: string;
   audience: (typeof FEEDBACK_AUDIENCES)[number];
+  allowClose: boolean;
+  /** choice only: the labels, in the order shown. */
+  options?: string[];
+  allowOther?: boolean;
+}
+
+/** Changes to a live round. Choices can be added, never removed (answers point at them). */
+export interface AdminFeedbackPatch {
+  allowClose?: boolean;
+  addOption?: string;
 }
 
 export const DEFAULT_FEEDBACK_QUESTION = "How is Gursha Jobs working for you?";
+export const DEFAULT_CHOICE_QUESTION = "How did you hear about Gursha Jobs?";
+/** Starting choices in Admin → Feedback; the admin edits them before starting. */
+export const DEFAULT_CHOICE_OPTIONS = ["Gursha Jobs on TikTok", "A creator's video", "A Facebook ad", "A friend or someone I know"];
 
-/** Who a rating round can go to (the pop-up shows on the main tabs, so only people who finished setup). */
+/** Who a round can go to (only people who finished setup). */
 export const FEEDBACK_AUDIENCES = ["everyone", "free", "paid", "no_cv"] as const satisfies readonly BroadcastAudience[];
 
 /**

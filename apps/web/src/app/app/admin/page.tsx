@@ -45,7 +45,7 @@ export default function AdminHome() {
             />
             <NavCard href="/app/admin/creators" icon={Handshake} title="Creators" body="Referral links, profit share and payouts" />
             <NavCard href="/app/admin/broadcast" icon={Megaphone} title="Broadcast" body="Send a marketing picture to a group, or a test to you" />
-            <NavCard href="/app/admin/feedback" icon={Star} title="Feedback" body="Ask a group for a star rating and read what they say" />
+            <NavCard href="/app/admin/feedback" icon={Star} title="Feedback" body="Ask a question with your own choices or a star rating, and see the answers" />
             <NavCard href="/app/admin/plans" icon={CreditCard} title="Prices & limits" body="What each plan costs and includes" />
             <NavCard href="/app/admin/settings" icon={SlidersHorizontal} title="Settings" body="Beta, unpaid jobs, alert timing" />
           </div>

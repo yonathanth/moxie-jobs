@@ -41,6 +41,7 @@ import type {
   SourceType,
   AdminFeedbackCreate,
   AdminFeedbackDetail,
+  AdminFeedbackPatch,
   AdminFeedbackRound,
   FeedbackAnswer,
   FeedbackPromptDto,
@@ -115,7 +116,7 @@ export const api = {
   /** Activity for Admin → Analytics. keepalive: it still goes out when the page closes (e.g. opening the source). */
   track: (token: string, kind: Exclude<UserEventKind, "app_open">, jobId?: string, ref?: string) =>
     request<void>("/me/events", { method: "POST", token, keepalive: true, body: JSON.stringify({ kind, jobId, ref }) }),
-  /** The star-rating pop-up (Admin → Feedback). */
+  /** The feedback pop-up: a star rating or a question with choices (Admin → Feedback). */
   feedbackPrompt: (token: string) => request<{ prompt: FeedbackPromptDto | null }>("/me/feedback", { token }),
   feedbackShown: (token: string, id: string) => request<void>(`/me/feedback/${id}/shown`, { method: "POST", token }),
   feedbackSkip: (token: string, id: string) => request<void>(`/me/feedback/${id}/skip`, { method: "POST", token }),
@@ -167,8 +168,9 @@ export const api = {
       request<{ at: string }>(`/admin/daily-picks/background/${group}`, { method: "POST", token, body: jpeg, headers: { "Content-Type": "image/jpeg" } }),
     feedbackRounds: (token: string) => request<AdminFeedbackRound[]>("/admin/feedback", { token }),
     feedbackRound: (token: string, id: string) => request<AdminFeedbackDetail>(`/admin/feedback/${id}`, { token }),
-    feedbackAudience: (token: string, audience: AdminFeedbackCreate["audience"]) => request<{ count: number }>(`/admin/feedback/audience?audience=${audience}`, { token }),
+    feedbackAudience: (token: string, kind: AdminFeedbackCreate["kind"], audience: AdminFeedbackCreate["audience"]) => request<{ count: number }>(`/admin/feedback/audience?kind=${kind}&audience=${audience}`, { token }),
     feedbackCreate: (token: string, body: AdminFeedbackCreate) => request<AdminFeedbackRound>("/admin/feedback", { method: "POST", token, body: JSON.stringify(body) }),
+    feedbackUpdate: (token: string, id: string, body: AdminFeedbackPatch) => request<void>(`/admin/feedback/${id}`, { method: "PATCH", token, body: JSON.stringify(body) }),
     feedbackStop: (token: string, id: string) => request<void>(`/admin/feedback/${id}/stop`, { method: "POST", token }),
     creators: (token: string) => request<AdminCreatorRow[]>("/admin/creators", { token }),
     creator: (token: string, id: string) => request<AdminCreatorDetail>(`/admin/creators/${id}`, { token }),

@@ -62,7 +62,7 @@ model User {
   events         UserEvent[]
   feedback       FeedbackResponse[]
   // Set when this user is a creator (they see their link's stats in Profile).
-  creatorAccount Creator?         @relation("CreatorAccount")
+  creatorAccount Creator?           @relation("CreatorAccount")
 
   @@index([createdAt])
   @@index([creatorId, createdAt])
@@ -538,37 +538,47 @@ model CvDocument {
   @@index([userId, createdAt])
 }
 
-/// A rating round started by an admin (Admin → Feedback): people in `audience` see a 1–5 star pop-up
-/// with a comment box the next time they open the Mini App. One round is active at a time.
+/// A question started by an admin (Admin → Feedback), shown to people in `audience` when they open the Mini App:
+/// a 1–5 star rating with a comment box, or a question with choices. One of each kind is active at a time.
 model FeedbackRequest {
-  id        String             @id @default(uuid())
-  question  String
+  id         String             @id @default(uuid())
+  /// stars | choice
+  kind       String             @default("stars")
+  question   String
+  /// choice only: [{ id, label }], in the order shown.
+  options    Json?
+  /// choice only: also offer "Other" (choice id "other", their words in `comment`).
+  allowOther Boolean            @default(false)
+  /// The pop-up has a small close button; off = they must answer to continue.
+  allowClose Boolean            @default(true)
   /// BROADCAST_AUDIENCES: everyone | free | paid | no_cv | not_set_up
-  audience  String
+  audience   String
   /// active | stopped
-  status    String             @default("active")
+  status     String             @default("active")
   /// Telegram id of the admin who started it.
-  createdBy String?
-  createdAt DateTime           @default(now())
-  stoppedAt DateTime?
-  responses FeedbackResponse[]
+  createdBy  String?
+  createdAt  DateTime           @default(now())
+  stoppedAt  DateTime?
+  responses  FeedbackResponse[]
 
   @@index([status, createdAt])
 }
 
-/// One person in a round: shown → answered (stars, optional comment) or skipped ("Not now", asked once more later).
+/// One person in a round: shown → answered (stars or choice, optional comment) or skipped (closed it, asked once more later).
 model FeedbackResponse {
-  id          String          @id @default(uuid())
-  requestId   String
-  userId      String
-  request     FeedbackRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  stars       Int?
-  comment     String?
-  shownAt     DateTime        @default(now())
-  skips       Int             @default(0)
-  skippedAt   DateTime?
-  answeredAt  DateTime?
+  id         String          @id @default(uuid())
+  requestId  String
+  userId     String
+  request    FeedbackRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stars      Int?
+  /// choice rounds: the option's id, or "other".
+  choice     String?
+  comment    String?
+  shownAt    DateTime        @default(now())
+  skips      Int             @default(0)
+  skippedAt  DateTime?
+  answeredAt DateTime?
 
   @@unique([requestId, userId])
   @@index([requestId, answeredAt])
