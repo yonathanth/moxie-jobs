@@ -816,3 +816,40 @@ export const SOURCE_TYPE_LABEL: Record<SourceType, string> = {
   newspaper: "Newspaper",
   repost: "Copies jobs (aggregator)",
 };
+
+/* ---------- Admin: payments check (our records against Chapa's) ---------- */
+
+/**
+ * unrecorded = Chapa has the money, we closed it as failed (Settle records it);
+ * unknown = Chapa has the money for a payment we don't have; not_at_chapa = we count it as paid, Chapa doesn't (refunded, reversed);
+ * waiting = Chapa hasn't decided yet, we closed it (it is recorded by itself if the money comes).
+ */
+export type PaymentMismatchKind = "unrecorded" | "unknown" | "not_at_chapa" | "waiting";
+
+export interface PaymentMismatchDto {
+  kind: PaymentMismatchKind;
+  /** Our payment; null for `unknown`. */
+  paymentId: string | null;
+  userId: string | null;
+  name: string | null;
+  plan: string | null;
+  period: string | null;
+  /** ETB, without Chapa's fee. */
+  amount: number;
+  method: string | null;
+  chapaReference: string;
+  chapaStatus: string;
+  createdAt: string;
+}
+
+export interface PaymentCheckDto {
+  days: number;
+  /** Payments Chapa listed in the range. */
+  checked: number;
+  chapa: { count: number; total: number };
+  ours: { count: number; total: number };
+  mismatches: PaymentMismatchDto[];
+}
+
+/** recorded = plan or pack activated; covered = recorded, the plan had already been given by hand; not_paid = Chapa doesn't say it's paid. */
+export type SettleOutcome = "recorded" | "covered" | "not_paid" | "already_paid";

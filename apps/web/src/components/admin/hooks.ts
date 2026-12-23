@@ -233,3 +233,20 @@ export function useSendDailyPicks() {
   const { token } = useSession();
   return useMutation({ mutationFn: () => api.admin.dailyPicksSend(token) });
 }
+
+/* ---------- Payments check ---------- */
+
+/** Chapa's payments next to ours (asks Chapa each time, so it isn't refetched on its own). */
+export function usePaymentsCheck(days: number) {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["admin", "payments-check", days], queryFn: () => api.admin.paymentsCheck(token, days), staleTime: 60_000, refetchOnWindowFocus: false, retry: false });
+}
+
+export function useSettlePayment() {
+  const { token } = useSession();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.admin.paymentSettle(token, id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin"] }),
+  });
+}

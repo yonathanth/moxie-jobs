@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { amountCovers, chapaSignatureValid, chapaState, failureMessage, merchantReference, nextPlanPeriod, normalizePhone, toCents } from "../src/billing/billing.rules";
+import { amountCovers, chapaSignatureValid, chapaState, comparePayments, coveringGrant, failureMessage, merchantReference, netBirr, nextPlanPeriod, normalizePhone, toCents } from "../src/billing/billing.rules";
 
 const NOW = new Date("2026-11-21T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -109,5 +109,56 @@ describe("failureMessage", () => {
     // Chapa's real wording when the telebirr prompt is declined (seen live, 2026-11-30).
     expect(failureMessage("failed", "The user cancels the payment of the USSD Push service.")).toMatch(/cancelled on your phone/);
     expect(failureMessage("failed", "something odd")).toBe("The payment didn't go through.");
+  });
+});
+
+describe("comparePayments", () => {
+  const id = "a9b6590b-9cd9-4096-8d00-000000000000";
+  const ours = (status: string, providerTxnId: string | null = "CH1") => [{ id, status, amount: 199, providerTxnId }];
+  const there = (status: string, chapaReference = "CH1", merchant: string | null = null) => [{ chapaReference, merchantReference: merchant, status }];
+  const kinds = (a: ReturnType<typeof there>, b: ReturnType<typeof ours>) => comparePayments(a, b).map((m) => m.kind);
+
+  it("finds money that came after we closed the payment", () => {
+    expect(kinds(there("SUCCESS"), ours("failed"))).toEqual(["unrecorded"]);
+    expect(kinds(there("SUCCESS"), ours("cancelled"))).toEqual(["unrecorded"]);
+  });
+  it("matches by our reference when we never saved Chapa's", () => {
+    const [m] = comparePayments(there("SUCCESS", "CH9", merchantReference(id)), ours("failed", null));
+    expect(m).toMatchObject({ kind: "unrecorded", payment: { id } });
+  });
+  it("flags paid ones the other side doesn't have", () => {
+    expect(kinds(there("SUCCESS", "CH9"), [])).toEqual(["unknown"]);
+    expect(kinds(there("FULLY_REFUNDED"), ours("paid"))).toEqual(["not_at_chapa"]);
+  });
+  it("lists closed ones Chapa is still waiting on", () => {
+    expect(kinds(there("PENDING"), ours("failed"))).toEqual(["waiting"]);
+  });
+  it("is quiet when both agree, or we are still checking", () => {
+    expect(kinds(there("SUCCESS"), ours("paid"))).toEqual([]);
+    expect(kinds(there("FAILED"), ours("failed"))).toEqual([]);
+    expect(kinds(there("INCOMPLETE"), ours("failed"))).toEqual([]);
+    expect(kinds(there("SUCCESS"), ours("pending"))).toEqual([]);
+    expect(kinds(there("FAILED", "CH9"), [])).toEqual([]);
+  });
+  it("leaves out the fee the customer pays", () => {
+    expect(netBirr({ amountCents: 20398, feeCents: 498 })).toBe(199);
+  });
+});
+
+describe("coveringGrant", () => {
+  const at = (days: number) => new Date(NOW.getTime() + days * DAY);
+  const payment = { plan: "pro", createdAt: at(0) };
+  const grant = (plan: string, from: number) => ({ plan, createdAt: at(from), periodStart: at(from), periodEnd: at(from + 30) });
+
+  it("is the same plan given after they tried to pay", () => {
+    const g = grant("pro", 1);
+    expect(coveringGrant(payment, [g], [])).toBe(g);
+  });
+  it("ignores earlier grants and other plans", () => {
+    expect(coveringGrant(payment, [grant("pro", -1), grant("career", 1)], [])).toBeNull();
+  });
+  it("covers only one payment", () => {
+    const g = grant("pro", 1);
+    expect(coveringGrant(payment, [g], [{ periodStart: g.periodStart, periodEnd: g.periodEnd }])).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { PERIOD_DAYS, type BillingPeriod, type PaidPlan } from "@ethio/shared";
+import { PERIOD_DAYS, type BillingPeriod, type PaidPlan, type PaymentMismatchKind } from "@ethio/shared";
 
 /** Pure billing rules (plan periods, Chapa's statuses, amounts, phones, webhook signatures), unit-tested. */
 
@@ -93,4 +93,52 @@ export function failureMessage(state: PayState, reason?: string | null): string 
   if (/pin|otp|invalid code|wrong/.test(r)) return "The PIN or code was wrong.";
   if (/not registered|not found|invalid (phone|mobile|msisdn)|no account/.test(r)) return "That phone number isn't registered with this wallet.";
   return "The payment didn't go through.";
+}
+
+/** Money Chapa holds for us, in Birr: the amount without the fee when the customer paid it on top. */
+export const netBirr = (p: { amountCents: number; feeCents: number }) => Math.round(p.amountCents - p.feeCents) / 100;
+
+interface OurPayment {
+  id: string;
+  status: string;
+  amount: number;
+  providerTxnId: string | null;
+}
+
+/** Matches Chapa's list to our Chapa payments (by their reference, else ours) and says where they disagree. */
+export function comparePayments<L extends { chapaReference: string; merchantReference: string | null; status: string }, P extends OurPayment>(
+  listed: L[],
+  ours: P[],
+): { kind: PaymentMismatchKind; chapa: L; payment: P | null }[] {
+  const byRef = new Map(ours.filter((p) => p.providerTxnId).map((p) => [p.providerTxnId!, p]));
+  const byOurs = new Map(ours.map((p) => [merchantReference(p.id), p]));
+  const out: { kind: PaymentMismatchKind; chapa: L; payment: P | null }[] = [];
+  for (const chapa of listed) {
+    const payment = byRef.get(chapa.chapaReference) ?? (chapa.merchantReference ? byOurs.get(chapa.merchantReference) : undefined) ?? null;
+    const paidThere = chapaState(chapa.status) === "paid";
+    if (paidThere && !payment) out.push({ kind: "unknown", chapa, payment });
+    else if (!payment || payment.status === "pending") continue; // not ours, or still being checked
+    else if (paidThere && payment.status !== "paid") out.push({ kind: "unrecorded", chapa, payment });
+    else if (!paidThere && payment.status === "paid") out.push({ kind: "not_at_chapa", chapa, payment });
+    else if (chapa.status.toUpperCase() === "PENDING") out.push({ kind: "waiting", chapa, payment });
+  }
+  return out;
+}
+
+/**
+ * A late payment whose plan an admin already gave by hand (after the person tried to pay): that grant is
+ * what they paid for, so recording the money must not add the plan a second time. Each grant covers one payment.
+ */
+export function coveringGrant<G extends { plan: string; createdAt: Date; periodStart: Date | null; periodEnd: Date | null }>(
+  payment: { plan: string; createdAt: Date },
+  grants: G[],
+  otherPaid: { periodStart: Date | null; periodEnd: Date | null }[],
+): G | null {
+  const same = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime();
+  return (
+    grants
+      .filter((g) => g.plan === payment.plan && g.createdAt > payment.createdAt && g.periodStart && g.periodEnd)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .find((g) => !otherPaid.some((p) => same(p.periodStart, g.periodStart) && same(p.periodEnd, g.periodEnd))) ?? null
+  );
 }

@@ -27,7 +27,9 @@ import type {
   JobFeedPage,
   JobFeedQuery,
   MeDto,
+  PaymentCheckDto,
   PaymentDto,
+  SettleOutcome,
   PreferencesDto,
   PreferencesInput,
   PricingDto,
@@ -166,6 +168,8 @@ export const api = {
     dailyPicksSend: (token: string) => request<void>("/admin/daily-picks/send", { method: "POST", token }),
     slideBackground: (token: string, group: "pay" | "intl", jpeg: Blob) =>
       request<{ at: string }>(`/admin/daily-picks/background/${group}`, { method: "POST", token, body: jpeg, headers: { "Content-Type": "image/jpeg" } }),
+    paymentsCheck: (token: string, days: number) => request<PaymentCheckDto>(`/admin/payments/check?days=${days}`, { token }),
+    paymentSettle: (token: string, id: string) => request<{ outcome: SettleOutcome }>(`/admin/payments/${id}/settle`, { method: "POST", token }),
     feedbackRounds: (token: string) => request<AdminFeedbackRound[]>("/admin/feedback", { token }),
     feedbackRound: (token: string, id: string) => request<AdminFeedbackDetail>(`/admin/feedback/${id}`, { token }),
     feedbackAudience: (token: string, kind: AdminFeedbackCreate["kind"], audience: AdminFeedbackCreate["audience"]) => request<{ count: number }>(`/admin/feedback/audience?kind=${kind}&audience=${audience}`, { token }),

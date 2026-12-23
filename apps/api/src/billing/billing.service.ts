@@ -23,6 +23,8 @@ import {
   type CheckoutRequest,
   type CheckoutResponse,
   type PackCheckoutRequest,
+  type PaymentCheckDto,
+  type SettleOutcome,
   type PayMethodDto,
   type PayWith,
   type PaymentDto,
@@ -40,7 +42,7 @@ import { CvService } from "../cv/cv.service";
 import { ENV, type Env } from "../config/config.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { SettingsService } from "../settings/settings.service";
-import { amountCovers, chapaSignatureValid, chapaState, failureMessage, merchantReference, nextPlanPeriod, normalizePhone, toCents } from "./billing.rules";
+import { amountCovers, chapaSignatureValid, chapaState, comparePayments, coveringGrant, failureMessage, merchantReference, netBirr, nextPlanPeriod, normalizePhone, toCents } from "./billing.rules";
 import { ChapaClient, ChapaError, type ChapaPayment } from "./chapa.client";
 
 /** Don't ask Chapa about the same payment more often than this (the Mini App polls every few seconds). */
@@ -51,6 +53,14 @@ const ABANDON_AFTER_MS = 30 * 60_000;
 const HOSTED_ABANDON_AFTER_MS = 24 * 60 * 60_000;
 /** Pending payments are re-checked this often, in case Chapa's webhook never arrives. */
 const RECONCILE_EVERY_MS = 2 * 60_000;
+/**
+ * Some wallets (Awash Birr, CBE Birr) report a payment as paid hours or days after we closed it as expired.
+ * Our closed payments are compared with Chapa's list this often, this far back, and late money is recorded.
+ */
+const LATE_CHECK_EVERY_MS = 60 * 60_000;
+const LATE_CHECK_FIRST_MS = 60_000;
+const LATE_CHECK_DAYS = 14;
+const DAY_MS = 24 * 60 * 60_000;
 /** Chapa's list of wallets and banks is cached this long. */
 const METHODS_TTL_MS = 10 * 60_000;
 /** Shown when Chapa refuses our own key (401/403): nothing the person can fix, so no retry loop on a raw code. */
@@ -75,7 +85,9 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
   private readonly lastVerify = new Map<string, number>();
   private methodsCache: { at: number; list: PayMethodDto[] } | null = null;
   private reconcileTimer: NodeJS.Timeout | null = null;
+  private lateTimers: NodeJS.Timeout[] = [];
   private reconciling = false;
+  private checkingLate = false;
   private authAlertAt = 0;
 
   constructor(
@@ -96,10 +108,13 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     if (!this.chapa || this.env.NODE_ENV !== "production") return;
     this.reconcileTimer = setInterval(() => void this.reconcile(), RECONCILE_EVERY_MS);
     this.reconcileTimer.unref();
+    this.lateTimers = [setTimeout(() => void this.recordLatePayments(), LATE_CHECK_FIRST_MS), setInterval(() => void this.recordLatePayments(), LATE_CHECK_EVERY_MS)];
+    for (const t of this.lateTimers) t.unref();
   }
 
   onModuleDestroy() {
     if (this.reconcileTimer) clearInterval(this.reconcileTimer);
+    for (const t of this.lateTimers) clearTimeout(t);
   }
 
   /** Re-checks pending payments with Chapa; verify() also closes ones abandoned for ABANDON_AFTER_MS. */
@@ -121,6 +136,116 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.reconciling = false;
     }
+  }
+
+  /** Finds payments Chapa got after we closed them, records each, and tells the admins. */
+  async recordLatePayments(): Promise<void> {
+    if (this.checkingLate) return;
+    this.checkingLate = true;
+    try {
+      const { found } = await this.compare(LATE_CHECK_DAYS);
+      const done: string[] = [];
+      for (const { kind, payment } of found) {
+        if (kind !== "unrecorded" || !payment) continue;
+        const outcome = await this.settle(payment.id).catch((err: unknown) => {
+          this.logger.warn(`late payment ${payment.id} not recorded: ${String(err)}`);
+          return null;
+        });
+        if (outcome === "recorded" || outcome === "covered") {
+          done.push(`${payment.amount} Birr, ${describe(payment)}${outcome === "covered" ? " (you had already given the plan)" : ""}`);
+        }
+      }
+      if (done.length) this.tellAdmins(`Chapa confirmed ${done.length === 1 ? "a payment" : `${done.length} payments`} late. Recorded now:\n${done.join("\n")}`);
+    } catch (err) {
+      this.logger.warn(`late payment check failed: ${String(err)}`);
+    } finally {
+      this.checkingLate = false;
+    }
+  }
+
+  /** Chapa's payments of the last days next to ours. Reads only. */
+  private async compare(days: number) {
+    if (!this.chapa) throw new ServiceUnavailableException("Payments are not available right now");
+    const since = new Date(Date.now() - days * DAY_MS);
+    const listed = await this.chapa.list(since);
+    const ours = await this.prisma.payment.findMany({
+      // A little further back than the list: our row is made just before Chapa's.
+      where: { provider: "chapa", createdAt: { gte: new Date(since.getTime() - 60 * 60_000) } },
+      include: { user: { select: { firstName: true, lastName: true, username: true } } },
+    });
+    return { since, listed, ours, found: comparePayments(listed, ours) };
+  }
+
+  /** Admin → Payments check. */
+  async checkPayments(days: number): Promise<PaymentCheckDto> {
+    const { since, listed, ours, found } = await this.compare(days).catch((err: unknown) => {
+      if (!(err instanceof ChapaError)) throw err;
+      this.logger.warn(`payments check failed: ${String(err)}`);
+      throw new BadGatewayException("Couldn't read Chapa's payments. Please try again in a minute.");
+    });
+    const paidThere = listed.filter((l) => chapaState(l.status) === "paid");
+    const paidHere = ours.filter((p) => p.status === "paid" && p.createdAt >= since);
+    return {
+      days,
+      checked: listed.length,
+      chapa: { count: paidThere.length, total: paidThere.reduce((sum, l) => sum + netBirr(l), 0) },
+      ours: { count: paidHere.length, total: paidHere.reduce((sum, p) => sum + p.amount, 0) },
+      mismatches: found.map(({ kind, chapa, payment }) => ({
+        kind,
+        paymentId: payment?.id ?? null,
+        userId: payment?.userId ?? null,
+        name: payment ? [payment.user.firstName, payment.user.lastName].filter(Boolean).join(" ") || payment.user.username || null : null,
+        plan: payment?.plan ?? null,
+        period: payment?.period ?? null,
+        amount: payment?.amount ?? netBirr(chapa),
+        method: chapa.method,
+        chapaReference: chapa.chapaReference,
+        chapaStatus: chapa.status,
+        createdAt: chapa.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Records a payment we had closed, if Chapa's verify API says the money came: activates what they bought, or,
+   * when an admin already gave that plan by hand, only records the money. Safe to call twice.
+   */
+  async settle(id: string): Promise<SettleOutcome> {
+    if (!this.chapa) throw new ServiceUnavailableException("Payments are not available right now");
+    const payment = await this.prisma.payment.findUnique({ where: { id } });
+    if (!payment || payment.provider !== "chapa") throw new NotFoundException("Payment not found");
+    if (payment.status === "paid") return "already_paid";
+    // A charge that errored before Chapa answered has no Chapa reference: ours finds it.
+    const remote = await this.chapa.verify(payment.providerTxnId ?? merchantReference(payment.id)).catch((err: unknown) => {
+      if (err instanceof ChapaError && err.status === 404) return null;
+      this.logger.warn(`settle ${id}: ${String(err)}`);
+      throw new BadGatewayException("Couldn't ask Chapa about this payment. Please try again in a minute.");
+    });
+    if (!remote || chapaState(remote.status) !== "paid") return "not_paid";
+    if ((remote.currency && remote.currency.toUpperCase() !== "ETB") || !amountCovers(payment.amount, remote.amount)) {
+      this.logger.error(`late payment ${id}: amount mismatch (expected ${payment.amount} ETB, got ${String(remote.amount)} cents ${remote.currency ?? ""})`);
+      throw new ConflictException("Chapa received a different amount than the price, so it wasn't recorded.");
+    }
+    const [grants, otherPaid] = await Promise.all([
+      this.prisma.payment.findMany({ where: { userId: payment.userId, provider: "admin", status: "granted" } }),
+      this.prisma.payment.findMany({ where: { userId: payment.userId, provider: "chapa", status: "paid" }, select: { periodStart: true, periodEnd: true } }),
+    ]);
+    const grant = coveringGrant(payment, grants, otherPaid);
+    if (!grant) {
+      const row = await this.activate(payment);
+      return row.status === "paid" ? "recorded" : "not_paid";
+    }
+    const now = new Date();
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.payment.updateMany({
+        where: { id, status: payment.status },
+        data: { status: "paid", paidAt: now, error: null, periodStart: grant.periodStart, periodEnd: grant.periodEnd },
+      });
+      if (count) await this.creators.recordEarning(tx, payment, now);
+      return count > 0;
+    });
+    if (claimed) this.logger.log(`late payment ${id} recorded: user=${payment.userId}, plan already given by an admin`);
+    return claimed ? "covered" : "already_paid";
   }
 
   async pricing(): Promise<PricingDto> {
@@ -159,8 +284,13 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     const text =
       `Chapa is refusing our key (HTTP ${err.status}${err.code ? `, ${err.code}` : ""}). Payments are failing; ` +
       `people see "payments are paused". Check the Chapa dashboard / CHAPA_SECRET_KEY.`;
+    this.tellAdmins(text);
+  }
+
+  /** A plain message to every admin's chat; never throws. */
+  private tellAdmins(text: string) {
     for (const id of this.env.ADMIN_TELEGRAM_IDS) {
-      void this.bot.send({ telegramId: BigInt(id) }, { text }).catch((e: unknown) => this.logger.warn(`Chapa alert to admin ${id} failed: ${String(e)}`));
+      void this.bot.send({ telegramId: BigInt(id) }, { text }).catch((e: unknown) => this.logger.warn(`payments message to admin ${id} failed: ${String(e)}`));
     }
   }
 
@@ -316,6 +446,11 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     this.lastVerify.delete(payment.id);
+    if (payment.status === "failed" || payment.status === "cancelled") {
+      // Closed here already, but the money may have come after all.
+      await this.settle(payment.id).catch((err: unknown) => this.logger.error(`webhook settle ${payment.id} failed: ${String(err)}`));
+      return;
+    }
     await this.verify(payment.id).catch((err: unknown) => this.logger.error(`webhook verify ${payment.id} failed: ${String(err)}`));
   }
 
@@ -388,7 +523,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     if ((CV_PRODUCTS as readonly string[]).includes(payment.plan)) return this.activateCv(payment);
     const now = new Date();
     const result = await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: "pending" }, data: { status: "paid", paidAt: now } });
+      const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: payment.status }, data: { status: "paid", paidAt: now, error: null } });
       if (claimed.count === 0) return null; // another request activated it
       const user = await tx.user.findUniqueOrThrow({ where: { id: payment.userId } });
       const { start, end } = nextPlanPeriod(user, { plan: payment.plan as "pro" | "career", period: payment.period as "week" }, now);
@@ -423,7 +558,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     const pack = CV_PACK_CONTENTS[payment.plan as CvPackId];
     const result = await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: "pending" }, data: { status: "paid", paidAt: now } });
+      const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: payment.status }, data: { status: "paid", paidAt: now, error: null } });
       if (claimed.count === 0) return null;
       await tx.user.update({ where: { id: payment.userId }, data: { cvNewCredits: { increment: pack.newCvs }, cvTailorCredits: { increment: pack.tailored } } });
       await this.creators.recordEarning(tx, payment, now);
@@ -458,7 +593,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
   private async activateCv(payment: Payment): Promise<Payment> {
     const now = new Date();
     const updated = await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: "pending" }, data: { status: "paid", paidAt: now } });
+      const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: payment.status }, data: { status: "paid", paidAt: now, error: null } });
       if (claimed.count === 0) return null;
       if (payment.cvDocumentId) {
         await tx.cvDocument.updateMany({

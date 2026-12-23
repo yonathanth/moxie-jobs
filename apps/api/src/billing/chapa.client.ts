@@ -3,6 +3,7 @@
  *   POST /payments/direct            start: Chapa sends a prompt to their phone (USSD) or a code (OTP)
  *   POST /payments/direct/validate   submit the OTP, or nudge a USSD payment after they answered
  *   GET  /payments/{ref}/verify      the payment's real state (SUCCESS / PENDING / FAILED / …)
+ *   GET  /payments?limit=&cursor=     every payment, newest first
  *   GET  /payments/methods           wallets and banks this account can charge directly
  * Amounts are integer cents. Test and live use the same base URL; the key decides the mode.
  */
@@ -43,6 +44,21 @@ export interface ChapaPayment {
   chapaReference: string | null;
   reason: string | null;
 }
+
+/** A row of Chapa's own payment list. Amounts in cents; `amountCents` includes the fee when the customer pays it. */
+export interface ChapaListed {
+  chapaReference: string;
+  merchantReference: string | null;
+  status: string;
+  amountCents: number;
+  feeCents: number;
+  method: string | null;
+  createdAt: Date;
+}
+
+const LIST_PAGE = 100;
+/** Safety stop for listing: 50 pages = 5,000 payments. */
+const LIST_MAX_PAGES = 50;
 
 type Json = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === "string" && v ? v : typeof v === "number" ? String(v) : null);
@@ -178,6 +194,39 @@ export class ChapaClient {
     });
     const d = (json.data ?? {}) as Json;
     return str(d.payment_status) ?? str(d.status);
+  }
+
+  /** Chapa's payments created since then, newest first. Throws rather than return part of the list. */
+  async list(since: Date): Promise<ChapaListed[]> {
+    const out: ChapaListed[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < LIST_MAX_PAGES; page++) {
+      const json = await this.call(`/payments?limit=${LIST_PAGE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      const data = (json.data ?? {}) as Json;
+      if (!Array.isArray(data.items)) throw new ChapaError("Chapa's payment list looks different", 502);
+      for (const m of data.items as Json[]) {
+        const ref = str(m.chapa_reference);
+        const createdAt = new Date(String(m.created_at));
+        if (!ref || Number.isNaN(createdAt.getTime())) continue;
+        if (createdAt < since) return out;
+        out.push({
+          chapaReference: ref,
+          merchantReference: str(m.merchant_reference),
+          status: str(m.status) ?? "PENDING",
+          amountCents: Number(m.amount) || 0,
+          feeCents: Number(m.service_fee) || 0,
+          method: str(m.payment_method),
+          createdAt,
+        });
+      }
+      const paging = (data.pagination ?? {}) as Json;
+      const next = str(paging.next_cursor);
+      if (!next || paging.has_more === false) return out;
+      // Chapa gives the next page as a full link; only its cursor is used, always against our own base URL.
+      cursor = next.includes("cursor=") ? new URL(next, this.base).searchParams.get("cursor") : next;
+      if (!cursor) return out;
+    }
+    throw new ChapaError("Too many payments to check at once", 502);
   }
 
   /** The payment's real state. `reference` = Chapa's reference or ours. */
