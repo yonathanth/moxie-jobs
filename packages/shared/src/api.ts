@@ -393,6 +393,38 @@ export interface AdminUsersPage {
   total: number;
 }
 
+/* Admin → Payments: every checkout, newest first (admin grants are not payments). "failed" includes cancelled ones. */
+export const ADMIN_PAYMENT_STATUS_FILTERS = ["all", "paid", "failed", "pending"] as const;
+export type AdminPaymentStatusFilter = (typeof ADMIN_PAYMENT_STATUS_FILTERS)[number];
+export const ADMIN_PAYMENT_RANGES = ["today", "7d", "30d", "all"] as const;
+export type AdminPaymentRange = (typeof ADMIN_PAYMENT_RANGES)[number];
+
+export interface AdminPaymentRow {
+  id: string;
+  userId: string;
+  name: string;
+  username: string | null;
+  status: "paid" | "failed" | "pending";
+  amount: number;
+  /** "Pro (1 month)", "Job hunt CV pack". */
+  item: string;
+  /** "telebirr", "CBE Mobile Banking"… */
+  method: string | null;
+  /** Why it failed, in a few words. */
+  reason: string | null;
+  /** Failed, but they paid for something after it. */
+  paidLater: boolean;
+  /** When it was paid, else when it was started. */
+  at: string;
+}
+
+export interface AdminPaymentsPage {
+  items: AdminPaymentRow[];
+  nextCursor: string | null;
+  /** For the chosen range, whatever the status filter. */
+  totals: { paid: number; paidAmount: number; failed: number; failedPeople: number; pending: number };
+}
+
 export interface AdminUserDetail extends AdminUserRow {
   /** Deep-link source of their first /start (e.g. "fb_ad"). */
   startParam: string | null;

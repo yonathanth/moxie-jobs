@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AdminFeedbackCreate, AdminFeedbackPatch, AnalyticsRange, CreatorCreate, CreatorPatch, CreatorPayoutRequest, AdminGrantPlan, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
+import type { AdminFeedbackCreate, AdminFeedbackPatch, AnalyticsRange, CreatorCreate, CreatorPatch, CreatorPayoutRequest, AdminGrantPlan, AdminPaymentRange, AdminPaymentStatusFilter, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
 import { api } from "@/lib/api";
 import { useSession } from "../miniapp/session";
 
@@ -102,6 +102,21 @@ export function useAdminUsers(f: UsersFilter) {
       if (f.joined) p.set("joined", f.joined);
       if (pageParam) p.set("cursor", pageParam);
       return api.admin.users(token, p.toString());
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useAdminPayments(f: { status: AdminPaymentStatusFilter; range: AdminPaymentRange }) {
+  const { token } = useSession();
+  return useInfiniteQuery({
+    queryKey: ["admin", "payments", f],
+    queryFn: ({ pageParam }) => {
+      const p = new URLSearchParams(f);
+      if (pageParam) p.set("cursor", pageParam);
+      return api.admin.payments(token, p.toString());
     },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? undefined,

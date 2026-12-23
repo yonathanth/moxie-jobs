@@ -11,6 +11,7 @@ import type {
   AdminGrantPlan,
   AdminUserDetail,
   AdminUsersPage,
+  AdminPaymentsPage,
   AuthResponse,
   ReviewPage,
   CheckoutRequest,
@@ -168,6 +169,7 @@ export const api = {
     dailyPicksSend: (token: string) => request<void>("/admin/daily-picks/send", { method: "POST", token }),
     slideBackground: (token: string, group: "pay" | "intl", jpeg: Blob) =>
       request<{ at: string }>(`/admin/daily-picks/background/${group}`, { method: "POST", token, body: jpeg, headers: { "Content-Type": "image/jpeg" } }),
+    payments: (token: string, params: string) => request<AdminPaymentsPage>(`/admin/payments?${params}`, { token }),
     paymentsCheck: (token: string, days: number) => request<PaymentCheckDto>(`/admin/payments/check?days=${days}`, { token }),
     paymentSettle: (token: string, id: string) => request<{ outcome: SettleOutcome }>(`/admin/payments/${id}/settle`, { method: "POST", token }),
     feedbackRounds: (token: string) => request<AdminFeedbackRound[]>("/admin/feedback", { token }),

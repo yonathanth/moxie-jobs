@@ -1,7 +1,7 @@
 "use client";
 
 import { RowsSkeleton } from "@/components/skeletons";
-import { ChartColumn, ChevronRight, CreditCard, Handshake, Inbox, Megaphone, Radio, Scale, SlidersHorizontal, Star, Users, type LucideIcon } from "lucide-react";
+import { ChartColumn, ChevronRight, CreditCard, Handshake, Inbox, Megaphone, Radio, ReceiptText, Scale, SlidersHorizontal, Star, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useAdminOverview } from "@/components/admin/hooks";
 import { AdminShell } from "@/components/admin/AdminShell";
@@ -29,6 +29,7 @@ export default function AdminHome() {
           <div className="mt-5 flex flex-col gap-3">
             <NavCard href="/app/admin/analytics" icon={ChartColumn} title="Analytics" body="Active people, job views, source clicks, CVs, revenue" />
             <NavCard href="/app/admin/users" icon={Users} title="Users" body={`${o.data.users.total} people · ${o.data.users.paid} paying`} />
+            <NavCard href="/app/admin/payments" icon={ReceiptText} title="Payments" body="Who paid, whose payment failed, and why" />
             <NavCard
               href="/app/admin/review"
               icon={Inbox}
@@ -46,7 +47,7 @@ export default function AdminHome() {
             <NavCard href="/app/admin/creators" icon={Handshake} title="Creators" body="Referral links, profit share and payouts" />
             <NavCard href="/app/admin/broadcast" icon={Megaphone} title="Broadcast" body="Send a marketing picture to a group, or a test to you" />
             <NavCard href="/app/admin/feedback" icon={Star} title="Feedback" body="Ask a question with your own choices or a star rating, and see the answers" />
-            <NavCard href="/app/admin/payments" icon={Scale} title="Payments check" body="Compare our payments with Chapa's and settle late ones" />
+            <NavCard href="/app/admin/payments/check" icon={Scale} title="Payments check" body="Compare our payments with Chapa's and settle late ones" />
             <NavCard href="/app/admin/plans" icon={CreditCard} title="Prices & limits" body="What each plan costs and includes" />
             <NavCard href="/app/admin/settings" icon={SlidersHorizontal} title="Settings" body="Beta, unpaid jobs, alert timing" />
           </div>

@@ -1,133 +1,139 @@
 "use client";
 
-import { CircleCheck, RefreshCw } from "lucide-react";
+import { Check, Clock, X } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-import type { PaymentMismatchDto, PaymentMismatchKind, SettleOutcome } from "@ethio/shared";
+import { useEffect, useRef, useState } from "react";
+import type { AdminPaymentRange, AdminPaymentRow, AdminPaymentStatusFilter } from "@ethio/shared";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { usePaymentsCheck, useSettlePayment } from "@/components/admin/hooks";
+import { useAdminPayments } from "@/components/admin/hooks";
 import { RowsSkeleton } from "@/components/skeletons";
-import { Button, Card, Chip, ErrorText, Section, Toast, useToast } from "@/components/ui";
+import { Badge, Card, Chip, ErrorText, Spinner, cx } from "@/components/ui";
 import { formatBirr, formatDateTime } from "@/lib/plans";
 
-/**
- * Admin → Payments check: what Chapa says was paid next to what we recorded. Late payments are recorded by
- * themselves every hour; Settle does it now (the API asks Chapa first, and never gives a plan twice).
- */
+/** Admin → Payments: every checkout by name. Tap a person to open their page. */
 
-const RANGES = [14, 30, 90] as const;
-
-const GROUPS: { kind: PaymentMismatchKind; title: string; description: string }[] = [
-  { kind: "unrecorded", title: "Paid at Chapa, not recorded here", description: "Settle asks Chapa again, records the money and turns on what they bought. If you already gave them the plan by hand, only the money is recorded." },
-  { kind: "unknown", title: "Paid at Chapa, not from this app", description: "We have no payment with this reference. Look it up in the Chapa dashboard." },
-  { kind: "not_at_chapa", title: "Paid here, not at Chapa", description: "Usually refunded or reversed. Check it in the Chapa dashboard; you can remove the plan from the person's page." },
-  { kind: "waiting", title: "Chapa hasn't decided yet", description: "We closed these after 30 minutes. If the money comes within 14 days, they are recorded by themselves." },
+const RANGES: [AdminPaymentRange, string][] = [
+  ["today", "Today"],
+  ["7d", "7 days"],
+  ["30d", "30 days"],
+  ["all", "All time"],
 ];
 
-const OUTCOME: Record<SettleOutcome, string> = {
-  recorded: "Recorded, and their purchase is on",
-  covered: "Recorded. They already had the plan",
-  not_paid: "Chapa says it isn't paid",
-  already_paid: "Already recorded",
+const EMPTY: Record<AdminPaymentStatusFilter, string> = {
+  all: "No payments in this time.",
+  paid: "Nobody paid in this time.",
+  failed: "No failed payments in this time.",
+  pending: "Nothing is waiting right now.",
 };
 
-export default function PaymentsCheckPage() {
-  const [days, setDays] = useState<number>(30);
-  const check = usePaymentsCheck(days);
-  const settle = useSettlePayment();
-  const [toast, showToast] = useToast(3200);
+export default function PaymentsPage() {
+  const [status, setStatus] = useState<AdminPaymentStatusFilter>("all");
+  const [range, setRange] = useState<AdminPaymentRange>("7d");
+  const q = useAdminPayments({ status, range });
+  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
+  const totals = q.data?.pages[0]?.totals;
 
-  const onSettle = (id: string) =>
-    settle.mutate(id, {
-      onSuccess: ({ outcome }) => showToast(OUTCOME[outcome], outcome === "not_paid" ? "error" : "success"),
-      onError: (err) => showToast(err.message, "error"),
+  // Infinite scroll: load the next page when the sentinel comes into view.
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting && q.hasNextPage && !q.isFetchingNextPage) void q.fetchNextPage();
     });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [q]);
+
+  const statuses: [AdminPaymentStatusFilter, string][] = [
+    ["all", "All"],
+    ["paid", totals ? `Paid ${totals.paid}` : "Paid"],
+    ["failed", totals ? `Failed ${totals.failed}` : "Failed"],
+    ["pending", totals ? `Waiting ${totals.pending}` : "Waiting"],
+  ];
 
   return (
-    <AdminShell title="Payments check" subtitle="Our records next to Chapa's">
-      <div className="mt-4 flex items-center gap-2">
-        {RANGES.map((d) => (
-          <Chip key={d} selected={days === d} onClick={() => setDays(d)}>
-            {d} days
-          </Chip>
-        ))}
-        <button type="button" aria-label="Check again" disabled={check.isFetching} onClick={() => void check.refetch()} className="ml-auto grid size-10 place-items-center rounded-full bg-pill text-hint disabled:opacity-60">
-          <RefreshCw className={check.isFetching ? "size-4 animate-spin" : "size-4"} />
-        </button>
+    <AdminShell title="Payments">
+      <div className="mt-5 flex flex-col gap-2">
+        <Chips options={RANGES} value={range} onChange={setRange} />
+        <Chips options={statuses} value={status} onChange={setStatus} />
       </div>
 
-      {check.isPending ? (
-        <div className="mt-5"><RowsSkeleton count={3} /></div>
-      ) : check.isError ? (
-        <div className="mt-5 px-1"><ErrorText>{check.error.message}</ErrorText></div>
+      {q.isPending ? (
+        <div className="mt-4"><RowsSkeleton count={6} /></div>
+      ) : q.isError ? (
+        <div className="mt-5 px-1"><ErrorText>{q.error.message}</ErrorText></div>
       ) : (
-        <>
-          <div className="mt-5 grid grid-cols-2 gap-3">
-            <Total label="Paid at Chapa" {...check.data.chapa} />
-            <Total label="Recorded here" {...check.data.ours} />
-          </div>
-          <p className="mt-2 px-1 text-[12px] text-hint">{check.data.checked.toLocaleString("en-US")} payments checked. Amounts are without Chapa&apos;s fee.</p>
-
-          {!check.data.mismatches.some((m) => m.kind !== "waiting") && (
-            <Card className="mt-5 flex items-center gap-3">
-              <CircleCheck className="size-5 shrink-0 text-emerald-700" />
-              <p className="text-[14px] font-medium">Everything Chapa was paid is recorded here.</p>
+        <div className={cx("transition-opacity", q.isPlaceholderData && "opacity-60")}>
+          {totals && (
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <Total label="Paid" value={formatBirr(totals.paidAmount)} sub={`${totals.paid} ${totals.paid === 1 ? "payment" : "payments"}`} />
+              <Total label="Failed" value={String(totals.failed)} sub={`${totals.failedPeople} ${totals.failedPeople === 1 ? "person" : "people"}`} />
+            </div>
+          )}
+          {items.length === 0 ? (
+            <Card className="mt-3 text-center text-sm text-hint">{EMPTY[status]}</Card>
+          ) : (
+            <Card className="mt-3 p-0">
+              <ul className="divide-y divide-separator-subtle">
+                {items.map((p) => (
+                  <Row key={p.id} p={p} />
+                ))}
+              </ul>
             </Card>
           )}
-
-          {GROUPS.map((g) => {
-            const rows = check.data.mismatches.filter((m) => m.kind === g.kind);
-            return rows.length ? (
-              <Section key={g.kind} title={`${g.title} (${rows.length})`} description={g.description}>
-                <ul className="-mx-4 -my-1 divide-y divide-separator-subtle">
-                  {rows.map((m) => (
-                    <Row key={m.chapaReference} m={m} busy={settle.isPending} settling={settle.isPending && settle.variables === m.paymentId} onSettle={onSettle} />
-                  ))}
-                </ul>
-              </Section>
-            ) : null;
-          })}
-        </>
+          <div ref={sentinel} className="py-6 text-center">{q.isFetchingNextPage && <Spinner />}</div>
+        </div>
       )}
-      <Toast {...toast} />
     </AdminShell>
   );
 }
 
-function Total({ label, count, total }: { label: string; count: number; total: number }) {
+function Chips<T extends string>({ options, value, onChange }: { options: [T, string][]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
+      {options.map(([v, label]) => (
+        <span key={v} className="shrink-0">
+          <Chip selected={value === v} onClick={() => onChange(v)}>{label}</Chip>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Total({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
     <Card className="p-3.5">
       <p className="text-xs font-medium text-hint">{label}</p>
-      <p className="mt-1 text-2xl font-bold tracking-tight">{formatBirr(total)}</p>
-      <p className="mt-0.5 text-[11px] text-hint">{count.toLocaleString("en-US")} payments</p>
+      <p className="mt-1 text-2xl font-bold tracking-tight">{value}</p>
+      <p className="mt-0.5 text-[11px] text-hint">{sub}</p>
     </Card>
   );
 }
 
-function Row({ m, busy, settling, onSettle }: { m: PaymentMismatchDto; busy: boolean; settling: boolean; onSettle: (id: string) => void }) {
-  const id = m.paymentId;
+const ICON = { paid: Check, failed: X, pending: Clock };
+
+function Row({ p }: { p: AdminPaymentRow }) {
+  const Icon = ICON[p.status];
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        {m.userId ? (
-          <Link href={`/app/admin/users?user=${m.userId}`} className="block truncate text-[14px] font-semibold underline-offset-2 hover:underline">
-            {m.name ?? "No name"}
-          </Link>
-        ) : (
-          <p className="text-[14px] font-semibold">Unknown</p>
-        )}
-        <p className="mt-0.5 text-[12px] text-hint">
-          {[formatBirr(m.amount), m.plan, m.method, formatDateTime(m.createdAt)].filter(Boolean).join(" · ")}
-        </p>
-        <p className="mt-0.5 break-all text-[12px] text-hint">
-          {m.chapaReference} · {m.chapaStatus.toLowerCase().replaceAll("_", " ")}
-        </p>
-      </div>
-      {m.kind === "unrecorded" && id && (
-        <Button className="w-auto shrink-0 px-4" loading={settling} disabled={busy} onClick={() => onSettle(id)}>
-          Settle
-        </Button>
-      )}
+    <li>
+      <Link href={`/app/admin/users?user=${p.userId}`} className="flex gap-3 px-4 py-3 transition-colors active:bg-neutral-50">
+        <span className={cx("mt-0.5 grid size-8 shrink-0 place-items-center rounded-full", p.status === "paid" ? "bg-emerald-soft text-emerald-700" : p.status === "failed" ? "bg-pill text-danger" : "bg-pill text-hint")}>
+          <Icon className="size-4" aria-label={p.status} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="truncate text-[15px] font-semibold">{p.name}</span>
+            <span className={cx("shrink-0 text-[15px] font-semibold", p.status !== "paid" && "text-hint")}>{formatBirr(p.amount)}</span>
+          </span>
+          <span className="mt-0.5 block text-[12px] text-hint">{[p.username && `@${p.username}`, p.item, p.method].filter(Boolean).join(" · ")}</span>
+          {p.reason && <span className="mt-0.5 block break-words text-[12px] text-danger">{p.reason}</span>}
+          <span className="mt-1 flex items-center gap-2 text-[12px] text-hint">
+            {formatDateTime(p.at)}
+            {p.paidLater && <Badge tone="emerald">Paid later</Badge>}
+          </span>
+        </span>
+      </Link>
     </li>
   );
 }
