@@ -105,11 +105,14 @@ interface OurPayment {
   providerTxnId: string | null;
 }
 
-/** The pay form's order (user decision 2026-12-23): telebirr, then CBE Mobile Banking, then the other wallets. */
-export function sortPayMethods<M extends { id: string }>(list: M[]): M[] {
-  const order = ["telebirr", "cbebank", "cbebirr", "mpesa", "awashbirr"];
+/** Offered by Chapa but left out of the pay form: nobody had ever paid with M-Pesa (user decision 2026-12-23). */
+const NOT_OFFERED = new Set(["mpesa"]);
+
+/** What the pay form offers, in its order (user decision 2026-12-23): telebirr, CBE Mobile Banking, then the other wallets. */
+export function offeredPayMethods<M extends { id: string }>(list: M[]): M[] {
+  const order = ["telebirr", "cbebank", "cbebirr", "awashbirr"];
   const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
-  return [...list].sort((a, b) => rank(a.id) - rank(b.id));
+  return list.filter((m) => !NOT_OFFERED.has(m.id)).sort((a, b) => rank(a.id) - rank(b.id));
 }
 
 /** Matches Chapa's list to our Chapa payments (by their reference, else ours) and says where they disagree. */

@@ -44,7 +44,7 @@ import { CvService } from "../cv/cv.service";
 import { ENV, type Env } from "../config/config.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { SettingsService } from "../settings/settings.service";
-import { amountCovers, chapaSignatureValid, chapaState, comparePayments, coveringGrant, failureMessage, merchantReference, netBirr, nextPlanPeriod, normalizePhone, sortPayMethods, toCents } from "./billing.rules";
+import { amountCovers, chapaSignatureValid, chapaState, comparePayments, coveringGrant, failureMessage, merchantReference, netBirr, nextPlanPeriod, normalizePhone, offeredPayMethods, toCents } from "./billing.rules";
 import { ChapaClient, ChapaError, type ChapaPayment } from "./chapa.client";
 
 /** Don't ask Chapa about the same payment more often than this (the Mini App polls every few seconds). */
@@ -267,14 +267,14 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     return { currency: "ETB", prices: resolvePrices(settings), limits, packs: cvPacks(settings) };
   }
 
-  /** Wallets and banks people can pay with, straight from Chapa (cached). Telebirr, CBE Birr, M-Pesa first, then Chapa's order. */
+  /** Wallets and banks people can pay with, from Chapa plus CBE Mobile Banking (cached), in `offeredPayMethods` order. */
   async methods(): Promise<PayMethodDto[]> {
     if (!this.chapa) return [];
     if (this.methodsCache && Date.now() - this.methodsCache.at < METHODS_TTL_MS) return this.methodsCache.list;
     try {
       const listed = (await this.chapa.methods()).map((m): PayMethodDto => ({ id: m.slug, name: m.name, logo: m.logo, minAmount: Math.ceil(m.minCents / 100) }));
       if (listed.length && !listed.some((m) => m.id === CBE_BANK.id)) listed.push(CBE_BANK);
-      const list = sortPayMethods(listed);
+      const list = offeredPayMethods(listed);
       this.methodsCache = { at: Date.now(), list };
       return list;
     } catch (err) {

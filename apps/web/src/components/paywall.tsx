@@ -517,7 +517,7 @@ function PeriodStep({
         </Button>
         <p className="flex items-center justify-center gap-1.5 text-center text-xs text-hint">
           <ShieldCheck className="size-3.5 shrink-0" />
-          Pay with telebirr, CBE Birr or M-Pesa, right here.
+          Pay with telebirr, CBE or Awash Birr, right here.
         </p>
       </ModalActions>
     </>

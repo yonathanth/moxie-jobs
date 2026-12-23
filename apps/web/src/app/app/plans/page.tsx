@@ -84,7 +84,7 @@ export default function PlansPage() {
 
   return (
     <Screen className="animate-fade-up">
-      <PageHeader title="Plans" subtitle="Instant job alerts on every plan. Pay with telebirr, CBE Birr or M-Pesa, right here." />
+      <PageHeader title="Plans" subtitle="Instant job alerts on every plan. Pay with telebirr, CBE or Awash Birr, right here." />
 
       {me.beta && me.plan === "free" && (
         <Card className="mt-4 border-accent-border bg-accent-soft/60">
