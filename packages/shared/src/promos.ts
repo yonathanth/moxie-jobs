@@ -42,6 +42,24 @@ export function upgradePromo(price: number): BotPhotoMessage {
   };
 }
 
+/** CBE Mobile Banking is accepted (sent by hand, Admin → Broadcast). In Amharic, on the user's request (2026-12-23). */
+export function cbePromo(price: number): BotPhotoMessage {
+  return {
+    image: `/og/msg/cbe?price=${price}`,
+    caption: [
+      "<b>በCBE Mobile Banking ክፍያ መቀበል ጀምረናል</b>",
+      "",
+      "አሁን ከCBE አካውንትዎ በቀላሉ ከፍለው፦",
+      "• ያለ ዕለታዊ ገደብ የሥራ ማሳወቂያ ያግኙ",
+      "• የNGO፣ የኤምባሲ እና የውጭ አገር ሥራዎችን ይመልከቱ",
+      "• በየወሩ አዲስ CV ያዘጋጁ",
+      "",
+      `በወር ከ${price} ብር ጀምሮ።`,
+    ].join("\n"),
+    buttons: [[{ text: "በCBE ይክፈሉ", path: "/app/plans" }]],
+  };
+}
+
 export function cvPromo(): BotPhotoMessage {
   return {
     image: "/og/msg/cv",
@@ -170,8 +188,10 @@ export type ShareAppKind = (typeof SHARE_APP_KINDS)[number];
 
 /** Where a share's button lands in the Mini App (t.me/<bot>?startapp=<kind>; SessionGate routes it). */
 /** startapp=<param> → Mini App route: the share kinds, plus links in bot messages ("plans"). */
-export const START_APP_ROUTES: Record<ShareAppKind | "plans", string> = {
+export const START_APP_ROUTES: Record<ShareAppKind | "plans" | "cvs" | "preferences", string> = {
   plans: "/app/plans",
+  cvs: "/app/cvs",
+  preferences: "/app/preferences",
   general: "/app",
   jobs: "/app/jobs?scope=for_you",
   cv_create: "/app/cvs?new=create",

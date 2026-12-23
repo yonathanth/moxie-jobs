@@ -27,6 +27,8 @@ const svgUri = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).to
 /** GoMoxie's logo (Moxie's still mark). */
 export const LOGO_URI = svgUri(readFileSync(join(process.cwd(), "src/lib/og/logo.svg"), "utf8"));
 export const MOXIE_URI = svgUri(MOXIE_HAPPY_SVG);
+/** Commercial Bank of Ethiopia's logo, for the "Pay with CBE" picture. */
+export const CBE_URI = `data:image/png;base64,${readFileSync(join(process.cwd(), "src/lib/og/cbe.png")).toString("base64")}`;
 
 /** Small line icons as images (satori can't use lucide). */
 const icon = (path: string, color: string, size = 28, stroke = 2.4) =>

@@ -5,6 +5,7 @@ import {
   ACCENT,
   ACCENT_SOFT,
   ACCENT_STRONG,
+  CBE_URI,
   Chip,
   EMERALD,
   EMERALD_SOFT,
@@ -30,6 +31,7 @@ import { APP_NAME } from "@/lib/config";
  *   /og/msg/upgrade?price=199    /og/msg/cv     /og/msg/packs?p=99,199,349
  *   /og/msg/cap?n=4&cap=10       /og/msg/premium?job=<id>    /og/msg/missed?n=12 (evening roundup)
  *   /og/msg/hiring?job=<id>&by=<employer>&sig=<hmac>  (signed by the worker)
+ *   /og/msg/cbe?price=199 (CBE Mobile Banking is accepted, in Amharic)
  *   /og/msg/welcome  /og/msg/setup  /og/msg/allset
  *   /og/msg/plan?plan=pro&until=2026-12-25   /og/msg/renew?plan=pro&until=…[&lapsed=1]
  *   /og/msg/retry?r=pin&p=pro_month&a=199&w=telebirr  (failed-payment message; known values only)
@@ -53,6 +55,31 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
         <Frame badge={{ text: "Pro" }} moxie footer={{ note: `Pro from ${price} Br a month` }}>
           <Headline>Every job that fits you, the moment it&apos;s posted</Headline>
           <Perks items={["No daily limit on job alerts", "NGO, UN, embassy and jobs abroad", "New and tailored CVs every month"]} />
+        </Frame>,
+      );
+    }
+
+    // In Amharic. No negative letter spacing: it crowds Ethiopic letters.
+    case "cbe": {
+      const price = int(q.get("price"), 1, 100_000, 199);
+      return cardResponse(
+        <Frame badge={{ text: "አዲስ" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontFamily: "Geist, Noto Sans Ethiopic" }}>
+            <div style={{ display: "flex", flexDirection: "column", width: 690 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- next/og */}
+                <img src={CBE_URI} width={104} height={104} alt="" />
+                <div style={{ display: "flex", fontSize: 40, fontWeight: 700 }}>በCBE Mobile Banking</div>
+              </div>
+              <div style={{ display: "flex", marginTop: 24, fontSize: 66, fontWeight: 700, lineHeight: 1.25 }}>ክፍያ መቀበል ጀምረናል!</div>
+              <div style={{ display: "flex", marginTop: 14, fontSize: 32, lineHeight: 1.4, color: HINT }}>ከCBE አካውንትዎ በቀላሉ ይክፈሉ</div>
+              <div style={{ display: "flex", marginTop: 30 }}>
+                <div style={{ display: "flex", padding: "16px 32px", borderRadius: 16, background: ACCENT, color: "white", fontSize: 32, fontWeight: 700 }}>{`በወር ከ${price} ብር ጀምሮ`}</div>
+              </div>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element -- next/og */}
+            <img src={MOXIE_URI} width={370} height={370} alt="" />
+          </div>
         </Frame>,
       );
     }

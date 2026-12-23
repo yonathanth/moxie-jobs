@@ -320,7 +320,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     const payment = await this.prisma.payment.create({
       data: { userId: user.id, plan: req.plan, period: req.period, amount, provider: "chapa", paymentVia: pay.method, source: req.source ?? null },
     });
-    return this.startCharge(user, payment, pay.phone);
+    return this.startCharge(user, payment, pay.phone, req.back);
   }
 
   /** Buy a CV pack. With cvId, one of its credits unlocks that (locked) CV once paid. */
@@ -335,7 +335,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     const payment = await this.prisma.payment.create({
       data: { userId: user.id, plan: req.pack, period: "one_time", amount, cvDocumentId: req.cvId ?? null, provider: "chapa", paymentVia: pay.method, source: req.source ?? null },
     });
-    return this.startCharge(user, payment, pay.phone);
+    return this.startCharge(user, payment, pay.phone, req.back);
   }
 
   /** Checks the wallet (one Chapa offers) and the phone number before anything is created. "Bank or card" needs no phone. */
@@ -355,7 +355,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
    * Asks Chapa to send the payment prompt to their phone, or (Bank or card) for its payment page. The Mini App
    * then polls getPayment until it's settled.
    */
-  private async startCharge(user: User, payment: Payment, phone: string | null): Promise<CheckoutResponse> {
+  private async startCharge(user: User, payment: Payment, phone: string | null, back?: string): Promise<CheckoutResponse> {
     try {
       if (isHostedVia(payment.paymentVia)) {
         const bank = payment.paymentVia!.slice(HOSTED_METHOD.length + 1);
@@ -368,7 +368,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
           lastName: user.lastName,
           phone,
           callbackUrl: new URL("/billing/chapa/webhook", this.env.PUBLIC_API_URL).toString(),
-          returnUrl: new URL(`/billing/done?payment=${payment.id}`, this.env.WEB_APP_URL).toString(),
+          returnUrl: new URL(`/billing/done?payment=${payment.id}${back ? `&back=${encodeURIComponent(back)}` : ""}`, this.env.WEB_APP_URL).toString(),
           title: "Gursha Jobs",
           description: describe(payment),
           methods: bank ? [bank] : undefined,

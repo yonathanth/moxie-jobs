@@ -101,7 +101,20 @@ export function routeForStartParam(param: string | null): string | null {
   // "Subscribe" on a locked-job preview: that job with the paywall open (job page, ?subscribe=1).
   const pay = /^pay_([0-9a-f-]{36})$/i.exec(param ?? "");
   if (pay) return `/app/jobs/${pay[1]}?subscribe=1`;
-  return param && param in START_APP_ROUTES ? START_APP_ROUTES[param as keyof typeof START_APP_ROUTES] : null;
+  // Back from Chapa's page to the CV they were on.
+  const cv = /^cv_([0-9a-f-]{36})$/i.exec(param ?? "");
+  if (cv) return `/app/cvs/${cv[1]}`;
+  return param && Object.hasOwn(START_APP_ROUTES, param) ? START_APP_ROUTES[param as keyof typeof START_APP_ROUTES] : null;
+}
+
+/** The startapp value that opens this Mini App page again (the reverse of routeForStartParam), for coming back from Chapa's page. */
+export function startParamForPath(pathname: string): string {
+  const one = /^\/app\/(jobs|cvs)\/([0-9a-f-]{36})$/i.exec(pathname);
+  if (one) return `${one[1] === "jobs" ? "job" : "cv"}_${one[2]}`;
+  if (pathname.startsWith("/app/jobs")) return "jobs";
+  if (pathname.startsWith("/app/cvs")) return "cvs";
+  if (pathname.startsWith("/app/preferences")) return "preferences";
+  return pathname.startsWith("/app/plans") ? "plans" : "general";
 }
 
 /** The Telegram user id inside initData (unverified: only used to pick a cached session). */

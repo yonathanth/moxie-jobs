@@ -102,6 +102,8 @@ export interface PayWith {
   phone: string;
   /** Where the checkout was started, for stats: "paywall:<reason>", "plans_page", "cv_flow". */
   source?: string;
+  /** Page methods only: the startapp value of the screen they pay from, so Chapa's page sends them back there. */
+  back?: string;
 }
 
 /** Buy a CV pack; with cvId, one of its credits unlocks that CV straight away. */
@@ -688,7 +690,7 @@ export interface CvTemplateDto {
 }
 
 /** Marketing messages an admin can send by hand (Admin → Broadcast). */
-export const BROADCAST_KINDS = ["upgrade", "cv", "packs", "setup", "premium", "cv_ready"] as const;
+export const BROADCAST_KINDS = ["upgrade", "cv", "packs", "setup", "premium", "cv_ready", "cbe"] as const;
 export type BroadcastKind = (typeof BROADCAST_KINDS)[number];
 /** Who gets it. Blocked and paused people never do. */
 /** locked_cv: made a new CV they couldn't download and never had a free one (it opens free now). */

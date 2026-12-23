@@ -18,7 +18,7 @@ import { useCheckout, usePayMethods, usePayment, usePaymentOtp } from "@/compone
 import { useSession } from "@/components/miniapp/session";
 import { localPhone } from "@/lib/phone";
 import { formatBirr } from "@/lib/plans";
-import { getWebApp, haptic } from "@/lib/telegram";
+import { getWebApp, haptic, startParamForPath } from "@/lib/telegram";
 import { Button, ErrorText, IconTile, ModalActions, Skeleton, Spinner } from "./ui";
 
 /**
@@ -153,8 +153,9 @@ function PayForm({
       },
       onError: () => haptic.error(),
     };
-    if (purchase.kind === "plan") plan.mutate({ plan: purchase.plan, period: purchase.period, method: method.id, phone: number, source: purchase.source }, done);
-    else pack.mutate({ pack: purchase.pack, cvId: purchase.cvId, method: method.id, phone: number, source: purchase.source }, done);
+    const how = { method: method.id, phone: number, source: purchase.source, ...(isPage ? { back: startParamForPath(window.location.pathname) } : {}) };
+    if (purchase.kind === "plan") plan.mutate({ plan: purchase.plan, period: purchase.period, ...how }, done);
+    else pack.mutate({ pack: purchase.pack, cvId: purchase.cvId, ...how }, done);
   };
 
   return (

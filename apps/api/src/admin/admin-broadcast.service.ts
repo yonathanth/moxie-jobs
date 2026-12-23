@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from "@nes
 import type { Prisma, User } from "@ethio/db";
 import {
   MOMENT_IMAGES,
+  cbePromo,
   cvPromo,
   cvReadyPromo,
   employerLabel,
@@ -108,6 +109,8 @@ export class AdminBroadcastService {
     switch (req.kind) {
       case "upgrade":
         return upgradePromo(resolvePrices(settings).pro.month);
+      case "cbe":
+        return cbePromo(resolvePrices(settings).pro.month);
       case "cv":
         return cvPromo();
       case "cv_ready":

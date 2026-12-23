@@ -15,6 +15,7 @@ import { haptic } from "@/lib/telegram";
  */
 
 const KINDS: { id: BroadcastKind; title: string; body: string; image: string }[] = [
+  { id: "cbe", title: "Pay with CBE", body: "In Amharic: CBE Mobile Banking is accepted. Opens Plans", image: "/og/msg/cbe?price=199" },
   { id: "upgrade", title: "Upgrade to Pro", body: "What Pro gives, with the price", image: "/og/msg/upgrade?price=199" },
   { id: "cv", title: "Make and tailor a CV", body: "First CV and first tailored CV free", image: "/og/msg/cv" },
   { id: "packs", title: "CV packs", body: "The three packs and prices", image: "/og/msg/packs?p=99,199,349" },
