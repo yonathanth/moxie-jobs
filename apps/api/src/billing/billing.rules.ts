@@ -105,6 +105,13 @@ interface OurPayment {
   providerTxnId: string | null;
 }
 
+/** The pay form's order (user decision 2026-12-23): telebirr, then CBE Mobile Banking, then the other wallets. */
+export function sortPayMethods<M extends { id: string }>(list: M[]): M[] {
+  const order = ["telebirr", "cbebank", "cbebirr", "mpesa", "awashbirr"];
+  const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  return [...list].sort((a, b) => rank(a.id) - rank(b.id));
+}
+
 /** Matches Chapa's list to our Chapa payments (by their reference, else ours) and says where they disagree. */
 export function comparePayments<L extends { chapaReference: string; merchantReference: string | null; status: string }, P extends OurPayment>(
   listed: L[],

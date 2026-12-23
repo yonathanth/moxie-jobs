@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { amountCovers, chapaSignatureValid, chapaState, comparePayments, coveringGrant, failureMessage, merchantReference, netBirr, nextPlanPeriod, normalizePhone, toCents } from "../src/billing/billing.rules";
+import { amountCovers, chapaSignatureValid, chapaState, comparePayments, coveringGrant, failureMessage, merchantReference, netBirr, nextPlanPeriod, normalizePhone, sortPayMethods, toCents } from "../src/billing/billing.rules";
 
 const NOW = new Date("2026-11-21T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -160,5 +160,12 @@ describe("coveringGrant", () => {
   it("covers only one payment", () => {
     const g = grant("pro", 1);
     expect(coveringGrant(payment, [g], [{ periodStart: g.periodStart, periodEnd: g.periodEnd }])).toBeNull();
+  });
+});
+
+describe("sortPayMethods", () => {
+  it("puts telebirr and CBE Mobile Banking first, and anything new last", () => {
+    const ids = ["awashbirr", "newbank", "mpesa", "telebirr", "cbebirr", "cbebank"].map((id) => ({ id }));
+    expect(sortPayMethods(ids).map((m) => m.id)).toEqual(["telebirr", "cbebank", "cbebirr", "mpesa", "awashbirr", "newbank"]);
   });
 });

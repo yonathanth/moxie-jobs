@@ -44,7 +44,7 @@ import { CvService } from "../cv/cv.service";
 import { ENV, type Env } from "../config/config.module";
 import { PrismaService } from "../prisma/prisma.service";
 import { SettingsService } from "../settings/settings.service";
-import { amountCovers, chapaSignatureValid, chapaState, comparePayments, coveringGrant, failureMessage, merchantReference, netBirr, nextPlanPeriod, normalizePhone, toCents } from "./billing.rules";
+import { amountCovers, chapaSignatureValid, chapaState, comparePayments, coveringGrant, failureMessage, merchantReference, netBirr, nextPlanPeriod, normalizePhone, sortPayMethods, toCents } from "./billing.rules";
 import { ChapaClient, ChapaError, type ChapaPayment } from "./chapa.client";
 
 /** Don't ask Chapa about the same payment more often than this (the Mini App polls every few seconds). */
@@ -67,7 +67,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const METHODS_TTL_MS = 10 * 60_000;
 /**
  * CBE Mobile Banking is only on Chapa's page (their support, 2026-12-23): not in `GET /payments/methods`, so we
- * add it, last. If Chapa ever lists it for direct charge, theirs is used and this one is dropped.
+ * add it. If Chapa ever lists it for direct charge, theirs is used and this one is dropped.
  */
 const CBE_BANK: PayMethodDto = {
   id: CBE_BANK_METHOD,
@@ -272,12 +272,9 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
     if (!this.chapa) return [];
     if (this.methodsCache && Date.now() - this.methodsCache.at < METHODS_TTL_MS) return this.methodsCache.list;
     try {
-      const order = ["telebirr", "cbebirr", "mpesa"];
-      const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
-      const list = (await this.chapa.methods())
-        .map((m): PayMethodDto => ({ id: m.slug, name: m.name, logo: m.logo, minAmount: Math.ceil(m.minCents / 100) }))
-        .sort((a, b) => rank(a.id) - rank(b.id));
-      if (list.length && !list.some((m) => m.id === CBE_BANK.id)) list.push(CBE_BANK);
+      const listed = (await this.chapa.methods()).map((m): PayMethodDto => ({ id: m.slug, name: m.name, logo: m.logo, minAmount: Math.ceil(m.minCents / 100) }));
+      if (listed.length && !listed.some((m) => m.id === CBE_BANK.id)) listed.push(CBE_BANK);
+      const list = sortPayMethods(listed);
       this.methodsCache = { at: Date.now(), list };
       return list;
     } catch (err) {

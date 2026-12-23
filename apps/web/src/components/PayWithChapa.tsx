@@ -25,7 +25,7 @@ import { Button, ErrorText, IconTile, ModalActions, Skeleton, Spinner } from "./
  * Paying inside the Mini App (Chapa direct charge, no redirect):
  *   pick a wallet or bank → the phone number on it → Pay → Chapa sends a prompt to that phone →
  *   they approve it with their PIN (or type the code some wallets send) → we see it and call onPaid.
- * CBE Mobile Banking (a method with `page`, last) is only on Chapa's own payment page: it opens over the Mini App,
+ * CBE Mobile Banking (a method with `page`) is only on Chapa's own payment page: it opens over the Mini App,
  * which waits for it the same way. Not an iframe: Chapa's page refuses to pay inside one (its cookies). Used by the paywall, the Plans page and the CV pack flows. Renders only its content: the caller
  * provides the sheet, modal or page around it.
  */
@@ -196,7 +196,8 @@ function PayForm({
                 className={clsx(
                   "relative flex h-[52px] items-center gap-2.5 rounded-2xl border px-3 text-left transition-colors",
                   selected ? "border-ink bg-surface ring-1 ring-ink" : "border-separator bg-surface",
-                  m.page && "col-span-2",
+                  // An odd one out at the end takes the whole row.
+                  "last:odd:col-span-2",
                 )}
               >
                 {m.logo ? (
@@ -205,7 +206,7 @@ function PayForm({
                 ) : (
                   <span className="grid size-7 shrink-0 place-items-center rounded-md bg-neutral-100 text-[12px] font-bold text-hint">{m.name.slice(0, 1)}</span>
                 )}
-                <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{m.name}</span>
+                <span className="line-clamp-2 min-w-0 flex-1 text-[14px] font-semibold leading-tight">{m.name}</span>
                 {selected && <Check className="size-4 shrink-0" strokeWidth={3} />}
               </button>
             );
