@@ -4,7 +4,6 @@ import clsx from "clsx";
 import { Check, ExternalLink, Landmark, ShieldCheck, Smartphone, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  HOSTED_METHOD,
   payFailReason,
   payFailTip,
   payPromptTip,
@@ -26,8 +25,8 @@ import { Button, ErrorText, IconTile, ModalActions, Skeleton, Spinner } from "./
  * Paying inside the Mini App (Chapa direct charge, no redirect):
  *   pick a wallet or bank → the phone number on it → Pay → Chapa sends a prompt to that phone →
  *   they approve it with their PIN (or type the code some wallets send) → we see it and call onPaid.
- * "Bank or card" (last option) opens Chapa's own payment page instead (banks like CBE Mobile Banking, cards);
- * the app waits for it the same way. Used by the paywall, the Plans page and the CV pack flows. Renders only its content: the caller
+ * CBE Mobile Banking (a method with `page`, last) is only on Chapa's own payment page: it opens over the Mini App,
+ * which waits for it the same way. Not an iframe: Chapa's page refuses to pay inside one (its cookies). Used by the paywall, the Plans page and the CV pack flows. Renders only its content: the caller
  * provides the sheet, modal or page around it.
  */
 
@@ -52,15 +51,6 @@ function save(method: string, phone: string) {
   }
 }
 
-/**
- * "Bank or card" (Chapa's hosted page) is off: on our account Chapa only offers the same four wallets there
- * (GET /v2/payments/methods lists no banks or cards). Turn it on once Chapa enables banks/cards.
- */
-const OFFER_BANK_OR_CARD = false;
-
-/** The last option: Chapa's page, for banks and cards that can't be charged from here. */
-const BANK_OR_CARD: PayMethodDto = { id: HOSTED_METHOD, name: "Bank or card", logo: null, minAmount: 1 };
-
 /** Chapa's page opens in Telegram's browser (over the Mini App); outside Telegram, a new tab. */
 function openPayPage(url: string) {
   const wa = getWebApp();
@@ -71,7 +61,7 @@ function openPayPage(url: string) {
 type Step =
   | { kind: "form" }
   | { kind: "approve"; paymentId: string; auth: "ussd" | "otp"; method: PayMethodDto; phone: string }
-  | { kind: "page"; paymentId: string; url: string };
+  | { kind: "page"; paymentId: string; url: string; name: string };
 
 export function PayWithChapa({
   purchase,
@@ -133,11 +123,10 @@ function PayForm({
   const [touched, setTouched] = useState(false);
 
   const list = methods.data ?? [];
-  // Wallets Chapa can charge from here, then "Bank or card" (only when payments work at all).
-  const usable = [...list.filter((m) => m.minAmount <= amount), ...(OFFER_BANK_OR_CARD && list.length ? [BANK_OR_CARD] : [])];
+  const usable = list.filter((m) => m.minAmount <= amount);
   const method = usable.find((m) => m.id === methodId) ?? usable[0] ?? null;
   const normalized = localPhone(phone);
-  const isPage = method?.id === HOSTED_METHOD;
+  const isPage = !!method?.page;
   const phoneError = isPage
     ? null
     : !normalized
@@ -159,7 +148,7 @@ function PayForm({
       onSuccess: (r: { paymentId: string; auth: "ussd" | "otp" | "redirect"; url?: string }) => {
         if (r.auth === "redirect" && r.url) {
           openPayPage(r.url);
-          onStarted({ kind: "page", paymentId: r.paymentId, url: r.url });
+          onStarted({ kind: "page", paymentId: r.paymentId, url: r.url, name: method.name });
         } else onStarted({ kind: "approve", paymentId: r.paymentId, auth: r.auth === "otp" ? "otp" : "ussd", method, phone: number });
       },
       onError: () => haptic.error(),
@@ -206,13 +195,10 @@ function PayForm({
                 className={clsx(
                   "relative flex h-[52px] items-center gap-2.5 rounded-2xl border px-3 text-left transition-colors",
                   selected ? "border-ink bg-surface ring-1 ring-ink" : "border-separator bg-surface",
+                  m.page && "col-span-2",
                 )}
               >
-                {m.id === HOSTED_METHOD ? (
-                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-neutral-100 text-hint">
-                    <Landmark className="size-4" />
-                  </span>
-                ) : m.logo ? (
+                {m.logo ? (
                   // eslint-disable-next-line @next/next/no-img-element -- Chapa's logo files
                   <img src={m.logo} alt="" className="size-7 shrink-0 rounded-md object-contain" />
                 ) : (
@@ -227,7 +213,7 @@ function PayForm({
       )}
 
       {isPage ? (
-        <p className="mt-4 text-[13px] text-hint">Chapa&apos;s payment page opens. Pay there with your bank (CBE Mobile Banking and others) or a card, then come back here.</p>
+        <p className="mt-4 text-[13px] text-hint">A secure Chapa page opens. Enter the phone number on your {method.name} there, approve the payment, then come back here.</p>
       ) : (
       <label className="mt-5 block">
         <span className="text-[15px] font-semibold">{method ? `Phone number on ${method.name}` : "Phone number"}</span>
@@ -256,7 +242,7 @@ function PayForm({
       )}
       <ModalActions className="!gap-2">
         <Button variant="accent" loading={busy} disabled={!method} onClick={pay}>
-          {isPage ? `Continue to payment page · ${formatBirr(amount)}` : `Pay ${formatBirr(amount)}`}
+          {isPage ? `Continue · ${formatBirr(amount)}` : `Pay ${formatBirr(amount)}`}
         </Button>
         <Button variant="ghost" onClick={onCancel} disabled={busy}>
           Cancel
@@ -384,7 +370,7 @@ function Approve({
   );
 }
 
-/** "Bank or card": Chapa's page is open; we wait for it to confirm (polling, and Chapa's webhook on the server). */
+/** Chapa's page is open; we wait for it to confirm (polling, and Chapa's webhook on the server). */
 function OnPayPage({
   step,
   amount,
@@ -439,7 +425,7 @@ function OnPayPage({
         <Landmark className="size-5" />
       </IconTile>
       <h2 className="mt-3 text-xl font-bold tracking-tight">Finish on Chapa&apos;s page</h2>
-      <p className="mt-1.5 text-[15px] text-hint">Pay {formatBirr(amount)} with your bank or card on the page that opened, then come back here. We&apos;ll see it as soon as it&apos;s done.</p>
+      <p className="mt-1.5 text-[15px] text-hint">Pay {formatBirr(amount)} with {step.name} on the page that opened, then come back here. We&apos;ll see it as soon as it&apos;s done.</p>
       <div className="mt-4 flex items-center justify-center gap-2 text-sm text-hint">
         <Spinner size="xs" />
         Waiting for the payment…

@@ -31,7 +31,9 @@ import {
   type PricingDto,
   CV_PACKS,
   CV_PACK_CONTENTS,
+  CBE_BANK_METHOD,
   HOSTED_METHOD,
+  isHostedVia,
   cvPacks,
   resolveCvPackPrices,
   type CvPackId,
@@ -63,6 +65,17 @@ const LATE_CHECK_DAYS = 14;
 const DAY_MS = 24 * 60 * 60_000;
 /** Chapa's list of wallets and banks is cached this long. */
 const METHODS_TTL_MS = 10 * 60_000;
+/**
+ * CBE Mobile Banking is only on Chapa's page (their support, 2026-12-23): not in `GET /payments/methods`, so we
+ * add it, last. If Chapa ever lists it for direct charge, theirs is used and this one is dropped.
+ */
+const CBE_BANK: PayMethodDto = {
+  id: CBE_BANK_METHOD,
+  name: "CBE Mobile Banking",
+  logo: "/cbe.webp", // in apps/web/public: the original is 336 KB
+  minAmount: 1,
+  page: true,
+};
 /** Shown when Chapa refuses our own key (401/403): nothing the person can fix, so no retry loop on a raw code. */
 const PAYMENTS_PAUSED = "Payments are paused for a short while on our side. Nothing was charged. Please try again later today.";
 /** Admins are told about a refused key at most this often. */
@@ -262,8 +275,9 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       const order = ["telebirr", "cbebirr", "mpesa"];
       const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
       const list = (await this.chapa.methods())
-        .map((m) => ({ id: m.slug, name: m.name, logo: m.logo, minAmount: Math.ceil(m.minCents / 100) }))
+        .map((m): PayMethodDto => ({ id: m.slug, name: m.name, logo: m.logo, minAmount: Math.ceil(m.minCents / 100) }))
         .sort((a, b) => rank(a.id) - rank(b.id));
+      if (list.length && !list.some((m) => m.id === CBE_BANK.id)) list.push(CBE_BANK);
       this.methodsCache = { at: Date.now(), list };
       return list;
     } catch (err) {
@@ -327,10 +341,11 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
   /** Checks the wallet (one Chapa offers) and the phone number before anything is created. "Bank or card" needs no phone. */
   private async payWith(req: PayWith): Promise<{ method: string; phone: string | null }> {
     if (req.method === HOSTED_METHOD) return { method: HOSTED_METHOD, phone: normalizePhone(req.phone ?? "") };
-    const phone = normalizePhone(req.phone);
-    if (!phone) throw new BadRequestException("Enter the phone number registered with your wallet, like 0912345678.");
     const methods = await this.methods();
     const method = methods.find((m) => m.id === req.method);
+    if (method?.page) return { method: `${HOSTED_METHOD}:${method.id}`, phone: normalizePhone(req.phone ?? "") };
+    const phone = normalizePhone(req.phone);
+    if (!phone) throw new BadRequestException("Enter the phone number registered with your wallet, like 0912345678.");
     if (!method) throw new BadRequestException("That payment option isn't available. Please pick another.");
     if (method.id === "mpesa" && !phone.startsWith("07")) throw new BadRequestException("M-Pesa numbers start with 07.");
     return { method: method.id, phone };
@@ -342,7 +357,8 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
    */
   private async startCharge(user: User, payment: Payment, phone: string | null): Promise<CheckoutResponse> {
     try {
-      if (payment.paymentVia === HOSTED_METHOD) {
+      if (isHostedVia(payment.paymentVia)) {
+        const bank = payment.paymentVia!.slice(HOSTED_METHOD.length + 1);
         const reference = merchantReference(payment.id);
         const page = await this.chapa!.hosted({
           amountCents: toCents(payment.amount),
@@ -355,6 +371,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
           returnUrl: new URL(`/billing/done?payment=${payment.id}`, this.env.WEB_APP_URL).toString(),
           title: "Gursha Jobs",
           description: describe(payment),
+          methods: bank ? [bank] : undefined,
         });
         // Chapa gives no reference for its page: we look the payment up by ours.
         await this.prisma.payment.update({ where: { id: payment.id }, data: { providerTxnId: reference } });
@@ -483,7 +500,7 @@ export class BillingService implements OnModuleInit, OnModuleDestroy {
       else throw err;
     }
     let state = chapaState(remote.status);
-    const hosted = payment.paymentVia === HOSTED_METHOD;
+    const hosted = isHostedVia(payment.paymentVia);
     // USSD: Chapa may only settle the payment once asked to check it (its docs: poll validate after the prompt).
     if (state === "pending" && !hosted) {
       const nudged = await this.chapa.validate({ reference: payment.providerTxnId, method: payment.paymentVia ?? "" }).catch(() => null);

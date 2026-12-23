@@ -163,6 +163,8 @@ export class ChapaClient {
     returnUrl: string;
     title: string;
     description: string;
+    /** Chapa slugs to show on the page; all of the account's when left out. */
+    methods?: string[];
   }): Promise<{ checkoutUrl: string }> {
     const json = await this.call("/payments/hosted", {
       method: "POST",
@@ -177,6 +179,7 @@ export class ChapaClient {
           ...(req.phone ? { phone_number: req.phone } : {}),
         },
         return_url: req.returnUrl,
+        ...(req.methods?.length ? { preferred_payment_methods: req.methods } : {}),
         ...(req.callbackUrl ? { callback_url: req.callbackUrl } : {}),
         customization: { title: req.title.slice(0, 40), description: req.description.slice(0, 80) },
       },

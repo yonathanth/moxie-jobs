@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isHostedVia } from "@ethio/shared";
 import { ChapaClient } from "../src/billing/chapa.client";
 
 const row = (ref: string, createdAt: string) => ({ chapa_reference: ref, merchant_reference: null, amount: 20398, service_fee: 498, status: "SUCCESS", payment_method: "telebirr", created_at: createdAt });
@@ -23,5 +24,25 @@ describe("ChapaClient.list", () => {
   it("fails rather than report an unreadable list as empty", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ status: "success", data: {} })));
     await expect(new ChapaClient("CHAPA_TEST_x", "https://chapa.test/v2").list(new Date())).rejects.toThrow();
+  });
+});
+
+describe("ChapaClient.hosted", () => {
+  it("opens Chapa's page with only the bank they picked", async () => {
+    let sent: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ status: "success", data: { checkout_url: "https://checkout.test/x" } }));
+    });
+    const req = { amountCents: 19900, reference: "gj1", idempotencyKey: "k", returnUrl: "https://app.test/done", title: "Gursha Jobs", description: "Pro" };
+    const client = new ChapaClient("CHAPA_TEST_x", "https://chapa.test/v2");
+    expect(await client.hosted({ ...req, methods: ["cbebank"] })).toEqual({ checkoutUrl: "https://checkout.test/x" });
+    expect(sent.preferred_payment_methods).toEqual(["cbebank"]);
+    await client.hosted(req);
+    expect(sent).not.toHaveProperty("preferred_payment_methods");
+  });
+
+  it("knows which payments were made on the page", () => {
+    expect(["hosted", "hosted:cbebank", "cbebank", "cbebirr", null].map(isHostedVia)).toEqual([true, true, false, false, false]);
   });
 });

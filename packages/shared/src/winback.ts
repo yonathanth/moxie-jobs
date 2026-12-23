@@ -33,6 +33,9 @@ export function walletName(method: string | null | undefined): string {
       return "Awash Birr";
     case "ebirr":
       return "E-Birr";
+    case "cbebank":
+    case "hosted:cbebank":
+      return "CBE Mobile Banking";
     default:
       return "your wallet";
   }

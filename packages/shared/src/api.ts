@@ -84,8 +84,14 @@ export interface PricingDto {
   packs: CvPackDto[];
 }
 
-/** "Bank or card": Chapa's own payment page (opened from the Mini App), for banks that can't be charged directly. */
+/** Chapa's own payment page (opened over the Mini App), for banks that can't be charged directly. */
 export const HOSTED_METHOD = "hosted";
+
+/** CBE Mobile Banking: Chapa only offers it on its page, opened with this bank already picked. */
+export const CBE_BANK_METHOD = "cbebank";
+
+/** Payment.paymentVia of a payment made on Chapa's page: "hosted", or "hosted:<bank>". */
+export const isHostedVia = (via: string | null | undefined): boolean => via === HOSTED_METHOD || !!via?.startsWith(`${HOSTED_METHOD}:`);
 
 /**
  * How the person pays: a wallet (`PayMethodDto.id`, Chapa direct charge inside the Mini App) and the phone
@@ -125,6 +131,8 @@ export interface PayMethodDto {
   logo: string | null;
   /** Smallest amount it accepts, in Birr. */
   minAmount: number;
+  /** Paid on Chapa's page (checkout answers auth "redirect" with its url) instead of a prompt on the phone. */
+  page?: boolean;
 }
 
 export interface PaymentOtpRequest {
