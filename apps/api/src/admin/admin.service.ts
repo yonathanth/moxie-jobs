@@ -1,18 +1,26 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { Prisma, type User } from "@ethio/db";
 import {
   dailyPickTimes,
+  DEFAULT_COVER_MIN_SALARY,
   employerLabel,
   locationText,
   PLANS,
   resolveCvPackPrices,
   resolveLimits,
   resolvePrices,
+  slidePhotoBank,
+  slideTexts,
   type AdminOverviewDto,
   type AdminSettingsDto,
+  type AdminSlidePhoto,
   type AdminSourceDto,
   type DailyPickGroup,
+  type DailyPicksSendRequest,
   type ReviewPage,
+  type SavedSlidePhoto,
+  type SlidePhotoPatch,
 } from "@ethio/shared";
 import { decodeCursor, encodeCursor } from "../jobs/jobs.mapper";
 import { PrismaService } from "../prisma/prisma.service";
@@ -21,6 +29,14 @@ import { TaxonomyService } from "../taxonomy/taxonomy.service";
 import { reviewReasons, sourceIdFromHandle, type SettingsUpdate } from "./admin.rules";
 
 const DAY = 24 * 3_600_000;
+
+/** A photo sent as a raw JPEG body (the browser resizes it to 1080×1920 first), as base64. */
+function jpegBase64(body: unknown): string {
+  if (!Buffer.isBuffer(body) || body.length < 1000) throw new BadRequestException("Send the photo as a JPEG");
+  if (body[0] !== 0xff || body[1] !== 0xd8) throw new BadRequestException("The photo must be a JPEG");
+  if (body.length > 2_500_000) throw new BadRequestException("The photo is too large (2.5 MB at most)");
+  return body.toString("base64");
+}
 
 @Injectable()
 export class AdminService {
@@ -152,7 +168,13 @@ export class AdminService {
       creators: s.creators,
       welcomePaywall: s.welcomePaywall,
       winback: s.winback,
-      dailyPicks: { enabled: s.dailyPicks.enabled, hourEat: s.dailyPicks.hourEat, times: dailyPickTimes(s.dailyPicks) },
+      dailyPicks: {
+        enabled: s.dailyPicks.enabled,
+        hourEat: s.dailyPicks.hourEat,
+        times: dailyPickTimes(s.dailyPicks),
+        coverMinSalary: s.dailyPicks.coverMinSalary ?? DEFAULT_COVER_MIN_SALARY,
+        texts: slideTexts(s.dailyPicks.texts),
+      },
       slideBackgrounds: await this.slideBackgroundTimes(),
     };
   }
@@ -169,12 +191,9 @@ export class AdminService {
 
   /** Stores a set's background photo: a JPEG (the browser resizes it to 1080×1920 first). */
   async setSlideBackground(group: DailyPickGroup, body: unknown): Promise<{ at: string }> {
-    if (!Buffer.isBuffer(body) || body.length < 1000) throw new BadRequestException("Send the photo as a JPEG");
-    if (body[0] !== 0xff || body[1] !== 0xd8) throw new BadRequestException("The photo must be a JPEG");
-    if (body.length > 2_500_000) throw new BadRequestException("The photo is too large (2.5 MB at most)");
     const at = new Date().toISOString();
     const key = `slideBg:${group}`;
-    const value = { data: body.toString("base64"), at };
+    const value = { data: jpegBase64(body), at };
     await this.prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
     return { at };
   }
@@ -182,6 +201,73 @@ export class AdminService {
   /** The photo's bytes, for the slide renderer; null = none uploaded. */
   async slideBackground(group: DailyPickGroup): Promise<Buffer | null> {
     const row = await this.prisma.setting.findUnique({ where: { key: `slideBg:${group}` } });
+    const data = (row?.value as { data?: string } | null)?.data;
+    return data ? Buffer.from(data, "base64") : null;
+  }
+
+  /* ---------- Photo bank for the opening and closing slides (@ethio/shared slide-kit.ts) ---------- */
+
+  /** Setting `slidePhotos` = uploads and changed starter photos; each upload's picture is its own row `slidePhoto:<id>`. */
+  private async savedPhotos(db: Pick<Prisma.TransactionClient, "setting"> = this.prisma): Promise<SavedSlidePhoto[]> {
+    const row = await db.setting.findUnique({ where: { key: "slidePhotos" } });
+    return Array.isArray(row?.value) ? (row.value as unknown as SavedSlidePhoto[]) : [];
+  }
+
+  async slidePhotos(): Promise<AdminSlidePhoto[]> {
+    const [saved, state] = await Promise.all([this.savedPhotos(), this.prisma.setting.findUnique({ where: { key: "dailyPicksState" } })]);
+    const used = (state?.value as { photos?: Record<string, string> } | null)?.photos ?? {};
+    return slidePhotoBank(saved).map((p) => ({ ...p, lastUsedAt: used[p.id] ?? null }));
+  }
+
+  /** Reads and rewrites the bank's row, one admin change at a time. */
+  private async changePhotos(change: (saved: SavedSlidePhoto[]) => SavedSlidePhoto[], tx: Prisma.TransactionClient): Promise<void> {
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext('slidePhotos'))`);
+    const value = change(await this.savedPhotos(tx)) as unknown as Prisma.InputJsonValue;
+    await tx.setting.upsert({ where: { key: "slidePhotos" }, create: { key: "slidePhotos", value }, update: { value } });
+  }
+
+  async addSlidePhoto(body: unknown): Promise<AdminSlidePhoto[]> {
+    const value = { data: jpegBase64(body), at: new Date().toISOString() };
+    const photo: SavedSlidePhoto = { id: randomUUID(), builtin: false, time: "day", goodFor: ["cover", "closing"], darkness: 0.78, active: true };
+    await this.prisma.$transaction(async (tx) => {
+      await this.changePhotos((saved) => {
+        if (saved.filter((p) => !p.builtin).length >= 200) throw new BadRequestException("The photo bank is full (200 photos). Delete some first.");
+        return [...saved, photo];
+      }, tx);
+      await tx.setting.create({ data: { key: `slidePhoto:${photo.id}`, value } });
+    });
+    return this.slidePhotos();
+  }
+
+  async updateSlidePhoto(id: string, patch: SlidePhotoPatch): Promise<AdminSlidePhoto[]> {
+    await this.prisma.$transaction((tx) =>
+      this.changePhotos((saved) => {
+        const current = slidePhotoBank(saved).find((p) => p.id === id);
+        if (!current) throw new NotFoundException("Photo not found");
+        const next = { ...current, ...patch };
+        return saved.some((p) => p.id === id) ? saved.map((p) => (p.id === id ? next : p)) : [...saved, next];
+      }, tx),
+    );
+    return this.slidePhotos();
+  }
+
+  /** Uploads are removed with their picture; a starter photo is only marked deleted. */
+  async deleteSlidePhoto(id: string): Promise<AdminSlidePhoto[]> {
+    await this.prisma.$transaction(async (tx) => {
+      await this.changePhotos((saved) => {
+        const current = slidePhotoBank(saved).find((p) => p.id === id);
+        if (!current) throw new NotFoundException("Photo not found");
+        const rest = saved.filter((p) => p.id !== id);
+        return current.builtin ? [...rest, { ...current, deleted: true }] : rest;
+      }, tx);
+      await tx.setting.deleteMany({ where: { key: `slidePhoto:${id}` } });
+    });
+    return this.slidePhotos();
+  }
+
+  /** An uploaded photo's bytes, for the slide renderer and the admin page. */
+  async slidePhoto(id: string): Promise<Buffer | null> {
+    const row = await this.prisma.setting.findUnique({ where: { key: `slidePhoto:${id}` } });
     const data = (row?.value as { data?: string } | null)?.data;
     return data ? Buffer.from(data, "base64") : null;
   }
@@ -203,11 +289,11 @@ export class AdminService {
   }
 
   /**
-   * "Send me today's slides now" (Admin → Settings → Daily TikTok slides): leaves a request the worker
+   * "Make this post now" (Admin → TikTok slides): leaves a request the worker
    * (`content/daily-picks.ts`) picks up within a minute and sends to this admin only.
    */
-  async requestDailyPicks(admin: User): Promise<void> {
-    const value = { at: new Date().toISOString(), chatId: admin.telegramId.toString() };
+  async requestDailyPicks(admin: User, req: DailyPicksSendRequest): Promise<void> {
+    const value = { ...req, at: new Date().toISOString(), chatId: admin.telegramId.toString() };
     await this.prisma.setting.upsert({ where: { key: "dailyPicksRequest" }, create: { key: "dailyPicksRequest", value }, update: { value } });
   }
 

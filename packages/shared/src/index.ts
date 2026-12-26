@@ -12,3 +12,4 @@ export * from "./previews";
 export * from "./creators";
 export * from "./winback";
 export * from "./daily-picks";
+export * from "./slide-kit";

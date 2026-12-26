@@ -61,13 +61,25 @@ async function fonts() {
   ];
 }
 
+/** The opening and closing TikTok slides' typeface (Ethiopic and Latin), SIL OFL (src/assets/Menbere-OFL.txt). */
+async function menbere() {
+  const file = (name: string) => readFile(join(process.cwd(), `src/assets/Menbere-${name}.ttf`));
+  const [l4, l7, e4, e7] = await Promise.all([file("latin-400"), file("latin-700"), file("ethiopic-400"), file("ethiopic-700")]);
+  return [
+    { name: "Menbere", data: l4, weight: 400 as const, style: "normal" as const },
+    { name: "Menbere", data: l7, weight: 700 as const, style: "normal" as const },
+    { name: "Menbere Ethiopic", data: e4, weight: 400 as const, style: "normal" as const },
+    { name: "Menbere Ethiopic", data: e7, weight: 700 as const, style: "normal" as const },
+  ];
+}
+
 /** Renders a card and returns it as a JPEG response (small, and what Telegram photo messages want). */
 export async function cardResponse(
   node: React.ReactElement,
   /** Draw at `size`, then optionally resize to `out` (e.g. 1280×720 → BotFather's 640×360). */
-  opts: { size?: { width: number; height: number }; out?: { width: number; height: number }; png?: boolean; quality?: number } = {},
+  opts: { size?: { width: number; height: number }; out?: { width: number; height: number }; png?: boolean; quality?: number; font?: "menbere" } = {},
 ): Promise<Response> {
-  const drawn = Buffer.from(await new ImageResponse(node, { ...(opts.size ?? SIZE), fonts: await fonts() }).arrayBuffer());
+  const drawn = Buffer.from(await new ImageResponse(node, { ...(opts.size ?? SIZE), fonts: opts.font ? await menbere() : await fonts() }).arrayBuffer());
   let img = sharp(drawn);
   if (opts.out) img = img.resize(opts.out.width, opts.out.height);
   const body = opts.png ? await img.png().toBuffer() : await img.jpeg({ quality: opts.quality ?? 90 }).toBuffer();

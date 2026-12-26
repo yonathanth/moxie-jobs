@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from "@nestjs/common";
 import type { Request } from "express";
 import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
@@ -7,6 +7,9 @@ import {
   ANALYTICS_RANGES,
   DAILY_PICK_GROUPS,
   type DailyPickGroup,
+  type DailyPicksSendRequest,
+  type AdminSlidePhoto,
+  type SlidePhotoPatch,
   type AdminAnalyticsDto,
   type AnalyticsRange,
   BROADCAST_AUDIENCES,
@@ -26,7 +29,7 @@ import type { User } from "@ethio/db";
 import { AuthGuard, CurrentUser } from "../auth/auth.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { AdminGuard } from "./admin.guard";
-import { approveSchema, settingsUpdateSchema, sourceCreateSchema, sourcePatchSchema } from "./admin.rules";
+import { approveSchema, dailyPicksSendSchema, settingsUpdateSchema, slidePhotoPatchSchema, sourceCreateSchema, sourcePatchSchema } from "./admin.rules";
 import { AdminAnalyticsService } from "./admin-analytics.service";
 import { AdminBroadcastService } from "./admin-broadcast.service";
 import { AdminWinbackService } from "./admin-winback.service";
@@ -156,12 +159,35 @@ export class AdminController {
     return this.admin.updateSettings(body);
   }
 
-  /** Daily TikTok slides: send today's set to this admin now (the worker sends it within a minute). */
+  /** Daily TikTok slides: make one post for this admin now (the worker sends it within a minute). */
   @Post("daily-picks/send")
   @HttpCode(204)
   @Throttle({ default: { ttl: 60_000, limit: 3 } })
-  sendDailyPicks(@CurrentUser() admin: User): Promise<void> {
-    return this.admin.requestDailyPicks(admin);
+  sendDailyPicks(@CurrentUser() admin: User, @Body(new ZodValidationPipe(dailyPicksSendSchema)) body: DailyPicksSendRequest): Promise<void> {
+    return this.admin.requestDailyPicks(admin, body);
+  }
+
+  /** The photo bank for the opening and closing slides. */
+  @Get("slide-photos")
+  slidePhotos(): Promise<AdminSlidePhoto[]> {
+    return this.admin.slidePhotos();
+  }
+
+  /** Adds a photo (raw JPEG body, 1080×1920, resized in the browser). */
+  @Post("slide-photos")
+  @Throttle({ default: { ttl: 60_000, limit: 40 } })
+  addSlidePhoto(@Req() req: Request): Promise<AdminSlidePhoto[]> {
+    return this.admin.addSlidePhoto(req.body);
+  }
+
+  @Patch("slide-photos/:id")
+  updateSlidePhoto(@Param("id") id: string, @Body(new ZodValidationPipe(slidePhotoPatchSchema)) body: SlidePhotoPatch): Promise<AdminSlidePhoto[]> {
+    return this.admin.updateSlidePhoto(id.slice(0, 80), body);
+  }
+
+  @Delete("slide-photos/:id")
+  deleteSlidePhoto(@Param("id") id: string): Promise<AdminSlidePhoto[]> {
+    return this.admin.deleteSlidePhoto(id.slice(0, 80));
   }
 
   /** Daily TikTok slides: a set's background photo (raw JPEG body, 1080×1920, resized in the browser). */

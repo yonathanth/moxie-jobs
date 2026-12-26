@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AdminFeedbackCreate, AdminFeedbackPatch, AnalyticsRange, CreatorCreate, CreatorPatch, CreatorPayoutRequest, AdminGrantPlan, AdminPaymentRange, AdminPaymentStatusFilter, AdminSettingsDto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest } from "@ethio/shared";
+import type { AdminFeedbackCreate, AdminFeedbackPatch, AnalyticsRange, CreatorCreate, CreatorPatch, CreatorPayoutRequest, AdminGrantPlan, AdminPaymentRange, AdminPaymentStatusFilter, AdminSettingsDto, AdminSlidePhoto, AdminUserPlanFilter, AdminUserStatusFilter, BroadcastAudience, BroadcastRequest, DailyPicksSendRequest, SlidePhotoPatch } from "@ethio/shared";
 import { api } from "@/lib/api";
 import { useSession } from "../miniapp/session";
 
@@ -243,10 +243,26 @@ export function useStopFeedback() {
   });
 }
 
-/** Daily TikTok slides: send today's set to me now (the worker sends it within a minute). */
+/** Daily TikTok slides: make one post for me now (the worker sends it within a minute). */
 export function useSendDailyPicks() {
   const { token } = useSession();
-  return useMutation({ mutationFn: () => api.admin.dailyPicksSend(token) });
+  return useMutation({ mutationFn: (body: DailyPicksSendRequest) => api.admin.dailyPicksSend(token, body) });
+}
+
+/** The photo bank for the opening and closing slides; every change returns the whole bank. */
+export function useSlidePhotos() {
+  const { token } = useSession();
+  return useQuery({ queryKey: ["admin", "slide-photos"], queryFn: () => api.admin.slidePhotos(token) });
+}
+export function useSlidePhotoActions() {
+  const { token } = useSession();
+  const qc = useQueryClient();
+  const onSuccess = (data: AdminSlidePhoto[]) => qc.setQueryData(["admin", "slide-photos"], data);
+  return {
+    add: useMutation({ mutationFn: (jpeg: Blob) => api.admin.addSlidePhoto(token, jpeg), onSuccess }),
+    patch: useMutation({ mutationFn: (a: { id: string; body: SlidePhotoPatch }) => api.admin.patchSlidePhoto(token, a.id, a.body), onSuccess }),
+    remove: useMutation({ mutationFn: (id: string) => api.admin.deleteSlidePhoto(token, id), onSuccess }),
+  };
 }
 
 /* ---------- Payments check ---------- */

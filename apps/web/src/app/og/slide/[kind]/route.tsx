@@ -1,15 +1,21 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { parseDailySlide, type DailySlide } from "@ethio/shared";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseDailySlide, parseEndSlide, STARTER_PHOTOS, type DailySlide, type EndSlide } from "@ethio/shared";
 import { SERVER_API_URL } from "@/lib/publicJob";
 import { ACCENT, ACCENT_SOFT, ACCENT_STRONG, HINT, INK, LINE, cardResponse } from "@/lib/og/kit";
 import { LUCIDE_PATHS } from "@/lib/og/lucide-paths";
 
 /**
- * The daily TikTok slides (vertical 1080×1920), sent to admins by the worker (`content/daily-picks.ts`), one job each:
+ * The daily TikTok slides (vertical 1080×1920), sent to admins by the worker (`content/daily-picks.ts`):
  *
- *   /og/slide/job?p=<data>&sig=<hmac>
+ *   /og/slide/cover?p=<data>&sig=<hmac>     the opening: the day's highest salary, or a title
+ *   /og/slide/job?p=<data>&sig=<hmac>       one job each
+ *   /og/slide/closing?p=<data>&sig=<hmac>   how to find the bot
  *
- * The set's background photo (Admin → Settings, from the API), the job title and one point (the pay, or who is
+ * Cover and closing: a photo from the bank under a black layer, Menbere type, in the owner's approved design (sizes and
+ * positions are fixed; the texts are edited in Admin → TikTok slides).
+ * Job: the set's background photo (Admin → TikTok slides, from the API), the job title and one point (the pay, or who is
  * hiring) in large type, then the job as its card looks in the app. The data is signed by the worker
  * (CARD_SIGNING_SECRET) because it can name the employer of an NGO job, and so the route prints only what we send.
  * Never how to apply.
@@ -23,7 +29,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
   const { kind } = await params;
   const q = new URL(req.url).searchParams;
   const p = q.get("p");
-  if (kind !== "job" || !p || p.length > 4000 || !validSignature(p, q.get("sig"))) return new Response("Not found", { status: 404 });
+  if (!p || p.length > 4000 || !validSignature(p, q.get("sig"))) return new Response("Not found", { status: 404 });
+  if (kind === "cover" || kind === "closing") {
+    const end = parseEndSlide(p);
+    if (end?.k !== kind) return new Response("Not found", { status: 404 });
+    return cardResponse(<End s={end} photo={await photoUri(end.photo)} />, { size: SIZE, quality: 95, font: "menbere" });
+  }
+  if (kind !== "job") return new Response("Not found", { status: 404 });
   const slide = parseDailySlide(p);
   if (!slide) return new Response("Not found", { status: 404 });
   const background = await backgroundUri(slide.g);
@@ -54,6 +66,133 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
       </div>
     </div>,
     { size: SIZE, quality: 95 },
+  );
+}
+
+/** A bank photo as a data URI: a starter one from disk, an upload from the API. Throws when it can't be read, so no post goes out without its photo. */
+async function photoUri(id: string | null): Promise<string | null> {
+  if (!id) return null;
+  if (STARTER_PHOTOS.some((p) => p.id === id)) {
+    return `data:image/jpeg;base64,${(await readFile(join(process.cwd(), "public/slides", `${id}.jpg`))).toString("base64")}`;
+  }
+  const res = await fetch(`${SERVER_API_URL}/public/slide-photos/${encodeURIComponent(id)}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`slide photo ${id}: ${res.status}`);
+  return `data:image/jpeg;base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
+}
+
+const ORANGE = "#ff7a1a";
+const LEFT = 80;
+
+/** One line of text with its baseline at `y`. Menbere's baseline sits `BASE` of the size below the top of a 1.0 line. */
+function Line({ y, size, weight = 700, color = "white", right, children }: { y: number; size: number; weight?: 400 | 700; color?: string; right?: number; children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: Math.round(y - size * BASE),
+        ...(right === undefined ? { left: LEFT, width: 1000 } : { left: 0, width: 1080 - right, justifyContent: "flex-end" }),
+        display: "flex",
+        whiteSpace: "nowrap",
+        fontSize: size,
+        lineHeight: 1,
+        fontWeight: weight,
+        color,
+        textShadow: "0 0 20px rgba(0,0,0,0.7)",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+const BASE = 0.943;
+
+/** Words set apart by the Latin face's space (as in the approved design); left to itself the renderer uses the wider Ethiopic one. */
+function Words({ text }: { text: string }) {
+  const words = text.split(/\s+/).filter(Boolean);
+  return (
+    <>
+      {words.map((w, i) => (
+        <div key={i} style={{ display: "flex", marginRight: i < words.length - 1 ? "0.26em" : 0 }}>
+          {w}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Shrinks a line an admin made longer than the design has room for. */
+const fit = (size: number, lines: string[], max: number) => Math.round(size * Math.min(1, max / Math.max(1, ...lines.map((l) => l.length))));
+const Brand = ({ prefix = "" }: { prefix?: string }) => (
+  <>
+    <Words text={`${prefix}Gursha`} />
+    <div style={{ display: "flex", marginLeft: "0.26em", color: ORANGE }}>Jobs</div>
+  </>
+);
+
+function End({ s, photo }: { s: EndSlide; photo: string | null }) {
+  const lines = s.text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 3);
+  const full = { position: "absolute", top: 0, left: 0, width: 1080, height: 1920, display: "flex" } as const;
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", display: "flex", fontFamily: "Menbere, Menbere Ethiopic", color: "white", background: "linear-gradient(170deg, #1f3a5f 0%, #2b2f36 55%, #1d1f22 100%)" }}>
+      {photo && (
+        // eslint-disable-next-line @next/next/no-img-element -- next/og
+        <img src={photo} width={1080} height={1920} alt="" style={{ ...full, objectFit: "cover" }} />
+      )}
+      <div style={{ ...full, background: `rgba(0,0,0,${s.dark})` }} />
+      <div style={{ ...full, background: "linear-gradient(180deg, rgba(0,0,0,0) 72%, rgba(0,0,0,0.22) 86%, rgba(0,0,0,0.59) 100%)" }} />
+      {s.k === "cover" ? <Cover s={s} lines={lines} /> : <Closing s={s} lines={lines} />}
+    </div>
+  );
+}
+
+function Cover({ s, lines }: { s: Extract<EndSlide, { k: "cover" }>; lines: string[] }) {
+  const swipe = (
+    <>
+      <Line y={1215} size={50} right={LEFT + 74}>ለማየት</Line>
+      <svg width="56" height="44" viewBox="0 0 56 44" style={{ position: "absolute", left: 946, top: 1176 }}>
+        <path d="M4 22H50M34 4L52 22L34 40" fill="none" stroke="white" strokeWidth="7" />
+      </svg>
+    </>
+  );
+  if (s.salary) {
+    const amount = `${s.salary.toLocaleString("en-US")} ብር`;
+    return (
+      <>
+        <Line y={560} size={fit(60, [lines.join(" ")], 27)}><Words text={lines.join(" ")} /></Line>
+        <Line y={720} size={fit(140, [amount], 11)} color={ORANGE}><Words text={amount} /></Line>
+        <Line y={810} size={60}>በወር</Line>
+        <Line y={900} size={60}><Brand prefix="በ " /></Line>
+        <Line y={985} size={42} weight={400}><Words text={s.date} /></Line>
+        {swipe}
+      </>
+    );
+  }
+  const size = fit(86, lines, 20);
+  const last = 600 + lines.length * 112;
+  return (
+    <>
+      {lines.map((l, i) => (
+        <Line key={i} y={600 + i * 112} size={size}><Words text={l} /></Line>
+      ))}
+      <Line y={last} size={86}><Brand prefix="በ " /></Line>
+      <Line y={last + 95} size={42} weight={400}><Words text={s.date} /></Line>
+      {swipe}
+    </>
+  );
+}
+
+function Closing({ s, lines }: { s: Extract<EndSlide, { k: "closing" }>; lines: string[] }) {
+  const size = fit(52, lines, 28);
+  return (
+    <>
+      {lines.map((l, i) => (
+        <Line key={i} y={760 + (i - Math.max(0, lines.length - 2)) * 80} size={size}><Words text={l} /></Line>
+      ))}
+      <div style={{ position: "absolute", left: LEFT, top: 932, height: 96, display: "flex", alignItems: "center", padding: "0 48px", borderRadius: 48, background: ORANGE, fontSize: fit(36, [s.button], 38), fontWeight: 700, whiteSpace: "nowrap" }}>
+        <Words text={s.button} />
+      </div>
+      <Line y={1830} size={30} color="#ebebeb"><Brand /></Line>
+    </>
   );
 }
 

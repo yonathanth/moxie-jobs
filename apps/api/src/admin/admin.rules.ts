@@ -1,5 +1,18 @@
 import { z } from "zod";
-import { BILLING_PERIODS, HHMM, MAX_LIMITS, PAID_PLANS, PLANS, SOURCE_TYPES } from "@ethio/shared";
+import {
+  BILLING_PERIODS,
+  COVER_STYLES,
+  DAILY_PICK_GROUPS,
+  HHMM,
+  MAX_LIMITS,
+  PAID_PLANS,
+  PHOTO_TIMES,
+  PHOTO_USES,
+  PLANS,
+  SLIDE_TEXT_KEYS,
+  SLIDE_TEXT_MAX,
+  SOURCE_TYPES,
+} from "@ethio/shared";
 
 /** Pure admin helpers and input schemas. Unit-tested. */
 
@@ -57,11 +70,29 @@ export const settingsUpdateSchema = z
     welcomePaywall: z.object({ enabled: z.boolean(), delaySeconds: z.number().min(0).max(60) }).strict(),
     winback: z.object({ enabled: z.boolean(), delayMinutes: z.number().int().min(5).max(120) }).strict(),
     dailyPicks: z
-      .object({ enabled: z.boolean(), hourEat: z.number().int().min(0).max(23), times: z.object({ pay: z.string().regex(HHMM), intl: z.string().regex(HHMM) }).strict() })
+      .object({
+        enabled: z.boolean(),
+        hourEat: z.number().int().min(0).max(23),
+        times: z.object({ pay: z.string().regex(HHMM), intl: z.string().regex(HHMM) }).strict(),
+        coverMinSalary: z.number().int().min(0).max(1_000_000).optional(),
+        texts: z.partialRecord(z.enum(SLIDE_TEXT_KEYS), z.string().max(SLIDE_TEXT_MAX)).optional(),
+      })
       .strict(),
   })
   .partial()
   .strict();
+/** Changes to a photo in the slide bank (Admin → TikTok slides). */
+export const slidePhotoPatchSchema = z
+  .object({
+    time: z.enum(PHOTO_TIMES),
+    goodFor: z.array(z.enum(PHOTO_USES)).min(1).max(2),
+    darkness: z.number().min(0.3).max(0.95),
+    active: z.boolean(),
+  })
+  .partial()
+  .strict();
+export const dailyPicksSendSchema = z.object({ group: z.enum(DAILY_PICK_GROUPS), style: z.enum(COVER_STYLES), jobs: z.enum(["same", "new"]) }).strict();
+
 export type SettingsUpdate = z.infer<typeof settingsUpdateSchema>;
 
 export const approveSchema = z

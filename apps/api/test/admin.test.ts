@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reviewReasons, settingsUpdateSchema, sourceCreateSchema, sourceIdFromHandle } from "../src/admin/admin.rules";
+import { reviewReasons, settingsUpdateSchema, slidePhotoPatchSchema, sourceCreateSchema, sourceIdFromHandle } from "../src/admin/admin.rules";
 
 describe("reviewReasons", () => {
   it("explains why a job was held", () => {
@@ -87,5 +87,16 @@ describe("analytics days (Addis Ababa)", () => {
     const now = new Date("2026-12-04T10:00:00Z");
     expect(JSON.stringify(usersWhere({ plan: "all", status: "active_today" }, now))).toContain('"gte":"2026-12-03T21:00:00.000Z"');
     expect(JSON.stringify(usersWhere({ plan: "all", status: "active_7d" }, now))).toContain('"gte":"2026-11-27T10:00:00.000Z"');
+  });
+});
+
+describe("TikTok slides input", () => {
+  it("accepts the page's settings, refuses unknown texts and impossible photo changes", () => {
+    const dailyPicks = { enabled: true, hourEat: 16, times: { pay: "01:00", intl: "16:00" }, coverMinSalary: 50_000, texts: { closing: "x" } };
+    expect(settingsUpdateSchema.safeParse({ dailyPicks }).success).toBe(true);
+    expect(settingsUpdateSchema.safeParse({ dailyPicks: { ...dailyPicks, texts: { other: "x" } } }).success).toBe(false);
+    expect(slidePhotoPatchSchema.safeParse({ darkness: 0.8, goodFor: ["cover"] }).success).toBe(true);
+    expect(slidePhotoPatchSchema.safeParse({ goodFor: [] }).success).toBe(false);
+    expect(slidePhotoPatchSchema.safeParse({ builtin: false }).success).toBe(false);
   });
 });

@@ -1,9 +1,22 @@
 import { Prisma } from "@ethio/db";
 import { createHmac } from "node:crypto";
 import {
+  closingSlide,
+  COVER_STYLES,
+  coverSalary,
+  coverSlide,
   DAILY_PICK_GROUPS,
   DAILY_PICK_SET_NAME,
-  dailyPicksCaption,
+  DEFAULT_COVER_MIN_SALARY,
+  endSlidePath,
+  isUnnamedEmployer,
+  pickSlidePhotos,
+  slideJobProblem,
+  slidePhotoBank,
+  slidePost,
+  slideTexts,
+  type CoverStyle,
+  type SavedSlidePhoto,
   dailySlide,
   dailySlidePath,
   dailyPickTimes,
@@ -19,13 +32,14 @@ import { sendAlbum, sendMessage } from "../delivery/bot-api";
 import { loadSettings } from "../delivery/matcher";
 
 /**
- * Daily TikTok slides (Admin → Settings → Daily TikTok slides): every admin (ADMIN_TELEGRAM_IDS) gets two albums of
- * files, top paying jobs and top NGO / international jobs, each at its own time (`dailyPickTimes`, Addis Ababa), one
- * job per slide (see @ethio/shared daily-picks.ts), each followed by its caption to paste and the jobs used.
- * "Send me today's slides now" (Admin → Settings) leaves a request (Setting `dailyPicksRequest`) that this picks up
- * within a minute and sends both sets to that admin only (they don't count as featured). State (the day each set last
- * went out, the jobs scheduled sets used) is the Setting row `dailyPicksState`, so a restart never sends twice and
- * a job is never in two scheduled sets.
+ * Daily TikTok slides (Admin → TikTok slides): every admin (ADMIN_TELEGRAM_IDS) gets two posts, top paying jobs and top
+ * NGO / international jobs, each at its own time (`dailyPickTimes`, Addis Ababa): one album of files in posting order
+ * (opening, one slide per job, closing), then the title and caption to paste, then notes for the admin (see
+ * @ethio/shared daily-picks.ts and slide-kit.ts). Nothing is posted to TikTok.
+ * The admin page can ask for one post now (Setting `dailyPicksRequest`, picked up within a minute, sent to that admin
+ * only): the last post's jobs again with new photos and wording, or other jobs (those count as featured).
+ * State is the Setting row `dailyPicksState` (the day each set went out, featured jobs, each set's last jobs, when each
+ * photo was last used), so a restart never sends twice and a job is never in two scheduled sets.
  */
 
 const CHECK_MS = 60_000;
@@ -44,10 +58,19 @@ interface State {
   /** The last send-now request handled (its `at`). */
   lastRequestAt?: string;
   featured?: { day: string; ids: string[] }[];
+  /** Each set's last post, for "same jobs, new photos and text". */
+  last?: Partial<Record<DailyPickGroup, { day: string; ids: string[] }>>;
+  /** Photo id → when it was last on a delivered post. */
+  photos?: Record<string, string>;
+  /** Posts made so far: picks the next wording. */
+  turn?: number;
 }
 interface Request {
   at: string;
   chatId: string;
+  group?: DailyPickGroup;
+  style?: CoverStyle;
+  jobs?: "same" | "new";
 }
 
 const eatDay = (d: Date) => new Date(startOfDayEat(d).getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
@@ -81,12 +104,16 @@ export class DailyPicks {
     try {
       const state = (await readSetting<State>(STATE_KEY)) ?? {};
 
-      // "Send me today's slides now": that admin only, any time, doesn't count as the day's set.
+      // A post an admin asked for: that admin only, any time, doesn't count as the day's set.
       const req = await readSetting<Request>(REQUEST_KEY);
       if (req?.at && req.at !== state.lastRequestAt && /^\d+$/.test(req.chatId)) {
-        await writeState({ ...state, lastRequestAt: req.at });
-        await this.sendTo([BigInt(req.chatId)], now, state, false);
         state.lastRequestAt = req.at;
+        await writeState(state);
+        await this.sendTo([BigInt(req.chatId)], now, state, {
+          sets: DAILY_PICK_GROUPS.filter((g) => !req.group || g === req.group),
+          style: COVER_STYLES.find((s) => s === req.style) ?? "auto",
+          jobs: req.jobs === "new" ? "new" : "same",
+        });
       }
 
       const settings = await loadSettings();
@@ -105,7 +132,7 @@ export class DailyPicks {
         log.warn("daily picks: no ADMIN_TELEGRAM_IDS to send to");
         return;
       }
-      await this.sendTo(admins, now, claimed, true, due);
+      await this.sendTo(admins, now, claimed, { sets: due, style: "auto", jobs: "scheduled" });
     } catch (err) {
       log.error({ error: String(err) }, "daily picks run failed");
     } finally {
@@ -113,56 +140,99 @@ export class DailyPicks {
     }
   }
 
-  /** Picks the jobs and sends each set's album, caption and job list. `record` = remember them as featured (a scheduled send). */
-  private async sendTo(chats: bigint[], now: Date, state: State, record: boolean, sets: readonly DailyPickGroup[] = DAILY_PICK_GROUPS): Promise<void> {
-    const since = new Date(now.getTime() - LOOKBACK_MS);
-    const exclude = new Set((state.featured ?? []).flatMap((f) => f.ids));
+  /**
+   * Makes and sends each set's post, and saves what it used (jobs, photos, wording) in `state`.
+   * jobs: scheduled = the day's post (featured from now on); same = today's last post again, or a first one that
+   * doesn't count yet; new = other jobs than the last post's (featured from now on).
+   */
+  private async sendTo(
+    chats: bigint[],
+    now: Date,
+    state: State,
+    opts: { sets: readonly DailyPickGroup[]; style: CoverStyle; jobs: "scheduled" | "same" | "new" },
+  ): Promise<void> {
+    const tell = async (text: string) => {
+      for (const chat of chats) await sendMessage(chat, text).catch(() => undefined);
+    };
+    const secret = env().CARD_SIGNING_SECRET;
+    if (!secret) return tell("<b>Daily TikTok slides</b>\n\nCARD_SIGNING_SECRET isn't set on the worker.");
+    const sign = (v: string) => createHmac("sha256", secret).update(v).digest("hex").slice(0, 32);
 
-    const [jobs, views] = await Promise.all([
+    const since = new Date(now.getTime() - LOOKBACK_MS);
+    const today = eatDay(now);
+    const [jobs, views, fields, saved, settings] = await Promise.all([
       prisma.job.findMany({ where: { status: "active", firstSeenAt: { gte: since } } }),
       prisma.userEvent.groupBy({ by: ["jobId"], where: { kind: "job_view", createdAt: { gte: since }, jobId: { not: null } }, _count: true }),
+      prisma.jobFunction.findMany({ select: { id: true, name: true } }),
+      readSetting<SavedSlidePhoto[]>("slidePhotos"),
+      loadSettings(),
     ]);
-    const groups = pickDailyJobs(jobs, { now, exclude, views: new Map(views.map((v) => [v.jobId!, v._count])) });
-    const total = sets.reduce((a, g) => a + groups[g].length, 0);
-
-    const secret = env().CARD_SIGNING_SECRET;
-    if (total === 0 || !secret) {
-      const why = !secret ? "CARD_SIGNING_SECRET isn't set on the worker." : "No jobs to feature from the last 48 hours that weren't featured before.";
-      for (const chat of chats) await sendMessage(chat, `<b>Daily TikTok slides</b>\n\n${why}`).catch(() => undefined);
-      return;
-    }
-    const sign = (v: string) => createHmac("sha256", secret).update(v).digest("hex").slice(0, 32);
     const byId = new Map(jobs.map((j) => [j.id, j]));
+    const viewCount = new Map(views.map((v) => [v.jobId!, v._count]));
+    const bank = slidePhotoBank(saved);
+    const texts = slideTexts(settings.dailyPicks.texts);
     const base = env().WEB_APP_URL.replace(/\/$/, "");
 
-    for (const g of sets) {
-      const picked = groups[g].map((id) => byId.get(id)!);
+    for (const g of opts.sets) {
+      const name = esc(DAILY_PICK_SET_NAME[g]);
+      const last = state.last?.[g];
+      const again = opts.jobs === "same" && last?.day === today ? last.ids.flatMap((id) => byId.get(id) ?? []) : [];
+      const exclude = new Set([...(state.featured ?? []).flatMap((f) => f.ids), ...(opts.jobs === "new" ? (last?.ids ?? []) : [])]);
+      const groups = pickDailyJobs(jobs, { now, exclude, views: viewCount });
+      const picked = again.length ? again : groups[g].map((id) => byId.get(id)!);
+      const skipped = again.length ? [] : groups.skipped[g].map((id) => byId.get(id)!);
+      const line = (j: (typeof jobs)[number], note = "") => `• <a href="${base}/app/jobs/${j.id}">${esc(j.title)}</a>${j.company ? ` · ${esc(j.company)}` : ""}${note}`;
+      const skippedText = skipped.length
+        ? `<b>Skipped, check by hand</b>\n${skipped.map((j) => line(j, slideJobProblem(j, now) === "odd_pay" ? ": pay looks too high and no employer is named" : ": closes in under 2 days")).join("\n")}`
+        : null;
       if (!picked.length) {
-        for (const chat of chats) await sendMessage(chat, `<b>${esc(DAILY_PICK_SET_NAME[g])}</b>\n\nNo jobs for this set today.`).catch(() => undefined);
+        await tell([`<b>${name}</b>`, "No jobs for this set from the last 48 hours that weren't used before.", skippedText].filter(Boolean).join("\n\n"));
         continue;
       }
-      const slides = picked.map((j) => dailySlidePath(dailySlide(j, g), sign));
-      const list = picked.map((j) => `• <a href="${base}/app/jobs/${j.id}">${esc(j.title)}</a>${j.company ? ` · ${esc(j.company)}` : ""}`).join("\n");
-      const caption = dailyPicksCaption(g, env().TELEGRAM_BOT_USERNAME ?? null);
+
+      const salary = coverSalary(g, picked, opts.style, settings.dailyPicks.coverMinSalary ?? DEFAULT_COVER_MIN_SALARY);
+      const photos = pickSlidePhotos(bank, state.photos ?? {}, now);
+      const turn = state.turn ?? 0;
+      const slides = [
+        endSlidePath(coverSlide(g, salary, photos.cover, texts, now), sign),
+        ...picked.map((j) => dailySlidePath(dailySlide(j, g), sign)),
+        endSlidePath(closingSlide(photos.closing, texts), sign),
+      ];
+      const post = slidePost(g, picked, { salary, texts, turn, now, fields: new Map(fields.map((f) => [f.id, f.name])) });
+      const unnamed = picked.filter(isUnnamedEmployer);
+      const notes = [
+        `<b>Jobs on these slides</b>\n${picked.map((j) => line(j)).join("\n")}`,
+        unnamed.length ? `<b>No employer named, please check</b>\n${unnamed.map((j) => line(j)).join("\n")}` : null,
+        skippedText,
+        photos.short ? "Photos are repeating within 5 days. Add more in Admin → TikTok slides." : null,
+        "TikTok ላይ ሲለጥፉ Disclose post content → Your brand ያብሩ።",
+      ].filter(Boolean);
+
+      let delivered = false;
       for (const chat of chats) {
         try {
-          await sendAlbum(chat, slides, { asFiles: true }); // files: full quality for TikTok
-          await sendMessage(chat, `<b>${esc(DAILY_PICK_SET_NAME[g])}: caption to paste</b>\n\n${esc(caption)}`);
-          await sendMessage(chat, `<b>Jobs on these slides</b>\n\n${list}`);
+          await sendAlbum(chat, slides, { asFiles: true }); // files, so Telegram doesn't compress them
+          delivered = true;
+          await sendMessage(chat, `<b>${name}</b>\n\nTitle\n<pre>${esc(post.title)}</pre>\n\nCaption\n<pre>${esc(post.caption)}</pre>`);
+          await sendMessage(chat, notes.join("\n\n"));
         } catch (err) {
           log.warn({ chat: chat.toString(), set: g, error: String(err) }, "daily picks send failed");
-          await sendMessage(chat, `${esc(DAILY_PICK_SET_NAME[g])} couldn't be made: ${esc(String(err)).slice(0, 300)}`).catch(() => undefined);
+          await sendMessage(chat, `${name} couldn't be made: ${esc(String(err)).slice(0, 300)}`).catch(() => undefined);
         }
       }
-    }
-    log.info({ chats: chats.length, jobs: total }, "daily picks sent");
+      if (!delivered) continue;
 
-    if (record) {
-      const day = eatDay(now);
-      const ids = sets.flatMap((g) => groups[g]);
-      const oldest = eatDay(new Date(now.getTime() - KEEP_FEATURED_DAYS * 24 * 3_600_000));
-      const featured = [...(state.featured ?? []).filter((f) => f.day >= oldest), { day, ids }];
-      await writeState({ ...state, featured });
+      const ids = picked.map((j) => j.id);
+      state.last = { ...state.last, [g]: { day: today, ids } };
+      state.turn = turn + 1;
+      state.photos = { ...state.photos };
+      for (const p of [photos.cover, photos.closing]) if (p) state.photos[p.id] = now.toISOString();
+      if (opts.jobs !== "same") {
+        const oldest = eatDay(new Date(now.getTime() - KEEP_FEATURED_DAYS * 24 * 3_600_000));
+        state.featured = [...(state.featured ?? []).filter((f) => f.day >= oldest), { day: today, ids }];
+      }
+      await writeState(state);
+      log.info({ chats: chats.length, set: g, jobs: ids.length, salary }, "daily picks sent");
     }
   }
 }

@@ -1,3 +1,4 @@
+import type { CoverStyle, SlidePhoto, SlideTexts } from "./slide-kit";
 import type { ApplyKind, ApplyRoute } from "./apply";
 import type { BillingPeriod, PaidPlan, Plan } from "./enums";
 import type { City } from "./locations";
@@ -358,10 +359,23 @@ export interface AdminSettingsDto {
   creators: { earnMonths: number };
   welcomePaywall: { enabled: boolean; delaySeconds: number };
   winback: { enabled: boolean; delayMinutes: number };
-  /** `times`: when each set goes out, "HH:MM" Addis Ababa (always filled in; see `dailyPickTimes`). */
-  dailyPicks: { enabled: boolean; hourEat: number; times: Record<"pay" | "intl", string> };
+  /** Admin → TikTok slides. `times`: when each set goes out, "HH:MM" Addis Ababa. Everything is always filled in. */
+  dailyPicks: { enabled: boolean; hourEat: number; times: Record<"pay" | "intl", string>; coverMinSalary: number; texts: SlideTexts };
   /** Background photo of each daily slide set: when it was uploaded (ISO), null = the plain default. */
   slideBackgrounds: Record<"pay" | "intl", string | null>;
+}
+
+/** A photo in the bank for the opening and closing slides (Admin → TikTok slides). */
+export interface AdminSlidePhoto extends SlidePhoto {
+  lastUsedAt: string | null;
+}
+export type SlidePhotoPatch = Partial<Pick<SlidePhoto, "time" | "goodFor" | "darkness" | "active">>;
+
+/** Ask the worker for one post now: the same jobs as the last one with new photos and wording, or other jobs. */
+export interface DailyPicksSendRequest {
+  group: "pay" | "intl";
+  style: CoverStyle;
+  jobs: "same" | "new";
 }
 
 export const ADMIN_USER_PLAN_FILTERS = ["all", "free", "pro", "career", "expired"] as const;

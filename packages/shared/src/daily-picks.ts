@@ -1,17 +1,18 @@
 import { isPremiumJob } from "./enums";
 import { employerLabel, locationText, monthlySalaryEtb, salaryText } from "./jobs";
+import { slideJobProblem, type EndSlide } from "./slide-kit";
 
 /**
- * Daily TikTok slideshows (worker `content/daily-picks.ts`, Admin → Settings → Daily TikTok slides): two sets a day,
- * each sent to every admin as a Telegram album of files at its own time (`dailyPickTimes`), plus a caption. Jobs first
- * seen in the last 48 hours that no earlier scheduled set used:
+ * Daily TikTok slideshows (worker `content/daily-picks.ts`, Admin → TikTok slides): two sets a day, each sent to every
+ * admin as a Telegram album of files at its own time (`dailyPickTimes`), plus a title and caption. Jobs first seen in the
+ * last 48 hours that no earlier scheduled set used:
  *
  *   pay   the highest stated pay of the last 24 hours (3 jobs)
  *   intl  NGO, international organization, embassy and international company jobs (3 jobs, employer named)
  *
  * One job per slide (vertical 1080×1920, `/og/slide/job`): the title and one point (the pay, or the employer) over
- * the set's background photo (uploaded in Admin → Settings), then the job as its card looks in the app.
- * The admin makes the opening and closing slides; no slide shows how to apply (that's in the bot).
+ * the set's background photo (uploaded in the admin), then the job as its card looks in the app.
+ * The opening and closing slides, title and caption are in slide-kit.ts; no slide shows how to apply (that's in the bot).
  * The "open to many" set (little experience, common degrees, remote) is on hold.
  */
 
@@ -92,44 +93,52 @@ function choose(scored: { j: PickableJob; s: number }[], n: number, perFunction 
  * Picks up to 3 jobs per set, each job in one set only. `exclude` = jobs featured in the last days;
  * `views` = job views in the app (tiebreaker). Jobs must still be open; one job per employer. NGO and
  * international jobs need a named employer (the slide shows it); NGOs, international organizations and embassies
- * come before international companies. Pay is a monthly or yearly salary.
+ * come before international companies. Pay is a monthly or yearly salary, highest first. Jobs that close within 2 days
+ * or whose pay looks wrong (`slideJobProblem`) are left out; `skipped` lists those that would have been picked.
  */
 export function pickDailyJobs(
   jobs: PickableJob[],
   opts: { now: Date; exclude?: Set<string>; views?: Map<string, number>; perSet?: number },
-): Record<DailyPickGroup, string[]> {
+): Record<DailyPickGroup, string[]> & { skipped: Record<DailyPickGroup, string[]> } {
   const n = opts.perSet ?? JOBS_PER_SET;
-  const open = jobs.filter(
+  const wanted = jobs.filter(
     (j) => !opts.exclude?.has(j.id) && !j.qualityFlags.includes("unpaid") && (!j.deadline || j.deadline.getTime() > opts.now.getTime()),
   );
   const v = (j: PickableJob) => opts.views?.get(j.id) ?? 0;
+  const pick = (open: PickableJob[]) => {
+    const intl = choose(
+      open
+        .filter((j) => isPremiumJob(j) && !!j.company?.trim())
+        .map((j) => ({ j, s: base(j, v(j), opts.now) + (j.employerType === "ngo" || j.employerType === "international_org" || j.employerType === "embassy" ? 3 : 0) })),
+      n,
+    );
+    const used = new Set(intl.map((j) => j.id));
 
-  const intl = choose(
-    open
-      .filter((j) => isPremiumJob(j) && !!j.company?.trim())
-      .map((j) => ({ j, s: base(j, v(j), opts.now) + (j.employerType === "ngo" || j.employerType === "international_org" || j.employerType === "embassy" ? 3 : 0) })),
-    n,
-  );
-  const used = new Set(intl.map((j) => j.id));
+    const pay = choose(
+      open
+        // A salary: monthly or yearly only (hourly, daily and one-off amounts aren't "pay" people compare).
+        .filter(
+          (j) =>
+            !used.has(j.id) &&
+            !isPremiumJob(j) &&
+            (j.salaryPeriod === null || j.salaryPeriod === "month" || j.salaryPeriod === "year") &&
+            !NOT_A_SALARY.test(j.salaryRaw ?? ""),
+        )
+        .flatMap((j) => {
+          const m = monthlySalaryEtb(j);
+          return m !== null && m >= MIN_HIGH_PAY_ETB && m <= MAX_SANE_MONTHLY_ETB ? [{ j, s: m / 1000 + base(j, v(j), opts.now) }] : [];
+        }),
+      n,
+    );
 
-  const pay = choose(
-    open
-      // A salary: monthly or yearly only (hourly, daily and one-off amounts aren't "pay" people compare).
-      .filter(
-        (j) =>
-          !used.has(j.id) &&
-          !isPremiumJob(j) &&
-          (j.salaryPeriod === null || j.salaryPeriod === "month" || j.salaryPeriod === "year") &&
-          !NOT_A_SALARY.test(j.salaryRaw ?? ""),
-      )
-      .flatMap((j) => {
-        const m = monthlySalaryEtb(j);
-        return m !== null && m >= MIN_HIGH_PAY_ETB && m <= MAX_SANE_MONTHLY_ETB ? [{ j, s: m / 1000 + base(j, v(j), opts.now) }] : [];
-      }),
-    n,
-  );
+    pay.sort((a, b) => monthlySalaryEtb(b)! - monthlySalaryEtb(a)!);
+    return { pay: pay.map((j) => j.id), intl: intl.map((j) => j.id) };
+  };
 
-  return { pay: pay.map((j) => j.id), intl: intl.map((j) => j.id) };
+  const fine = new Set(wanted.filter((j) => !slideJobProblem(j, opts.now)).map((j) => j.id));
+  const all = pick(wanted);
+  const left = (ids: string[]) => ids.filter((id) => !fine.has(id));
+  return { ...pick(wanted.filter((j) => fine.has(j.id))), skipped: { pay: left(all.pay), intl: left(all.intl) } };
 }
 
 /* ---------- One slide per job ---------- */
@@ -200,6 +209,20 @@ export function parseDailySlide(p: string): DailySlide | null {
   }
 }
 
+/** The opening and closing slides' links, signed like `dailySlidePath`. */
+export function endSlidePath(slide: EndSlide, sign: (value: string) => string): string {
+  const p = b64(JSON.stringify(slide));
+  return `/og/slide/${slide.k}?p=${p}&sig=${sign(p)}`;
+}
+export function parseEndSlide(p: string): EndSlide | null {
+  try {
+    const s = JSON.parse(unb64(p)) as EndSlide;
+    return s && (s.k === "cover" || s.k === "closing") && typeof s.text === "string" ? s : null;
+  } catch {
+    return null;
+  }
+}
+
 /** When each set goes out ("HH:MM" Addis Ababa): the saved times, else both at the old single hour. */
 export function dailyPickTimes(s: { hourEat: number; times?: Record<DailyPickGroup, string> }): Record<DailyPickGroup, string> {
   const fallback = `${String(s.hourEat).padStart(2, "0")}:00`;
@@ -214,10 +237,3 @@ export const DAILY_PICK_SET_NAME: Record<DailyPickGroup, string> = {
   pay: "Top paying jobs of the day",
   intl: "Top NGO and international jobs",
 };
-
-/** The TikTok caption for one set: Amharic line, the bot, hashtags. */
-export function dailyPicksCaption(g: DailyPickGroup, botUsername: string | null): string {
-  const line = g === "pay" ? "የዛሬ ከፍተኛ ደሞዝ ያላቸው ስራዎች" : "የዛሬ ምርጥ የNGO እና ዓለም አቀፍ ድርጅቶች ስራዎች";
-  const tags = g === "pay" ? "#ስራ #ክፍትየስራቦታ #jobsinethiopia #ethiopia #vacancy #addisababa #salary #GurshaJobs" : "#ስራ #ክፍትየስራቦታ #jobsinethiopia #ethiopia #vacancy #ngojobs #unjobs #GurshaJobs";
-  return [line, "ሙሉ መረጃ እና እንዴት እንደሚያመለክቱ: ቴሌግራም ላይ Gursha Jobs" + (botUsername ? ` (@${botUsername})` : ""), "", tags].join("\n");
-}

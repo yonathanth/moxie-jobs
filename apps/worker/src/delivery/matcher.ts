@@ -1,5 +1,5 @@
 import type { Job, User, UserPreferences } from "@ethio/db";
-import { effectivePlan, isPremiumJob, isUnpaidJob, parseSettings, resolveLimits, type PlanLimits, type Settings } from "@ethio/shared";
+import { effectivePlan, isPremiumJob, isUnpaidJob, parseSettings, PICTURE_SETTING_PREFIXES, resolveLimits, type PlanLimits, type Settings } from "@ethio/shared";
 import { prisma } from "../db";
 import { log } from "../log";
 import { loadTaxonomy } from "../pipeline/taxonomy";
@@ -10,7 +10,7 @@ let settingsCache: { at: number; value: Settings } | null = null;
 
 export async function loadSettings(): Promise<Settings> {
   if (settingsCache && Date.now() - settingsCache.at < 60_000) return settingsCache.value;
-  const { settings, error } = parseSettings(await prisma.setting.findMany());
+  const { settings, error } = parseSettings(await prisma.setting.findMany({ where: { NOT: PICTURE_SETTING_PREFIXES.map((startsWith) => ({ key: { startsWith } })) } }));
   if (error) log.error({ error }, "invalid settings in DB, using defaults");
   settingsCache = { at: Date.now(), value: settings };
   return settings;

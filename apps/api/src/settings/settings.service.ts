@@ -1,4 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { PICTURE_SETTING_PREFIXES } from "@ethio/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { parseSettings, type Settings } from "./plan";
 
@@ -15,7 +16,7 @@ export class SettingsService {
   async get(): Promise<Settings> {
     if (this.cache && Date.now() - this.cache.at < CACHE_MS) return this.cache.value;
 
-    const { settings: value, error } = parseSettings(await this.prisma.setting.findMany());
+    const { settings: value, error } = parseSettings(await this.prisma.setting.findMany({ where: { NOT: PICTURE_SETTING_PREFIXES.map((startsWith) => ({ key: { startsWith } })) } }));
     if (error) this.logger.error(`Invalid settings in DB, using defaults: ${error}`);
     this.cache = { value, at: Date.now() };
     return value;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BILLING_PERIODS, PAID_PLANS, PLANS, type Plan } from "./enums";
+import { SLIDE_TEXT_KEYS, SLIDE_TEXT_MAX } from "./slide-kit";
 import { CV_PACK_CONTENTS, CV_PACKS, DEFAULT_CV_PACK_PRICES, DEFAULT_CV_PRICES, DEFAULT_PLAN_LIMITS, DEFAULT_PRICES, MAX_LIMITS, type CvProduct, type PlanLimits, type PriceTable } from "./plans";
 
 /**
@@ -67,12 +68,19 @@ export const settingsSchema = z.object({
       enabled: z.boolean().default(true),
       hourEat: z.number().int().min(0).max(23).default(16),
       times: z.object({ pay: z.string().regex(HHMM), intl: z.string().regex(HHMM) }).optional(),
+      /** The cover states the highest salary when it is over this (Br a month; default `DEFAULT_COVER_MIN_SALARY`). */
+      coverMinSalary: z.number().int().min(0).max(1_000_000).optional(),
+      /** Slide and caption texts an admin changed (`slideTexts` fills in the rest). */
+      texts: z.partialRecord(z.enum(SLIDE_TEXT_KEYS), z.string().max(SLIDE_TEXT_MAX)).optional(),
     })
     .default({ enabled: true, hourEat: 16 }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const DEFAULT_SETTINGS: Settings = settingsSchema.parse({});
+
+/** Setting rows that hold pictures (megabytes): never load them with the settings. */
+export const PICTURE_SETTING_PREFIXES = ["slideBg:", "slidePhoto:"] as const;
 
 /** Parses Setting rows ({ key, value }) into Settings, falling back to defaults on bad data. */
 export function parseSettings(rows: { key: string; value: unknown }[]): { settings: Settings; error?: string } {

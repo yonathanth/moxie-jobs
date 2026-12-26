@@ -1,7 +1,7 @@
 "use client";
 
 import { RowsSkeleton } from "@/components/skeletons";
-import { ChartColumn, ChevronRight, CreditCard, Handshake, Inbox, Megaphone, Radio, ReceiptText, Scale, SlidersHorizontal, Star, Users, type LucideIcon } from "lucide-react";
+import { ChartColumn, ChevronRight, CreditCard, Images, Handshake, Inbox, Megaphone, Radio, ReceiptText, Scale, SlidersHorizontal, Star, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useAdminOverview } from "@/components/admin/hooks";
 import { AdminShell } from "@/components/admin/AdminShell";
@@ -46,6 +46,7 @@ export default function AdminHome() {
             />
             <NavCard href="/app/admin/creators" icon={Handshake} title="Creators" body="Referral links, profit share and payouts" />
             <NavCard href="/app/admin/broadcast" icon={Megaphone} title="Broadcast" body="Send a marketing picture to a group, or a test to you" />
+            <NavCard href="/app/admin/slides" icon={Images} title="TikTok slides" body="The daily posts: times, cover, texts and photos, or make one now" />
             <NavCard href="/app/admin/feedback" icon={Star} title="Feedback" body="Ask a question with your own choices or a star rating, and see the answers" />
             <NavCard href="/app/admin/payments/check" icon={Scale} title="Payments check" body="Compare our payments with Chapa's and settle late ones" />
             <NavCard href="/app/admin/plans" icon={CreditCard} title="Prices & limits" body="What each plan costs and includes" />
